@@ -1,0 +1,20 @@
+# build output
+/secgate
+/secgate.exe
+/dist/
+*.test
+*.out
+
+# results and caches of a local run
+/.secgate/
+/secgate-results/
+
+# editors and operating systems
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Rust plugins
+/rust/target/
