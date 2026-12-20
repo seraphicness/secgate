@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -45,6 +47,10 @@ type Env struct {
 
 	settings *yaml.Node
 	root     *os.Root
+	// scope is shared by the providers of one run. An environment made without one gets its own on first use.
+	scope      *scope
+	ownScope   bool
+	scopeAsked atomic.Bool
 }
 
 // ImageSubject is a container image under examination.
@@ -80,9 +86,46 @@ func (e *Env) Rel(path string) string {
 	return glob.Clean(filepath.ToSlash(p))
 }
 
-// Excluded reports whether a repository-relative path is outside what file-walking checks examine.
+func (e *Env) scopeOf() *scope {
+	if e.scope == nil {
+		e.scope, e.ownScope = newScope(context.Background(), e.Tools, e.Root), true
+	}
+	e.scopeAsked.Store(true)
+	return e.scope
+}
+
+// Foreign reports whether a repository-relative path is not the project's own: Git's data, or content of a
+// folder that tools fill (config.ToolFolders) which Git does not track. What Git tracks is never foreign,
+// whatever its folder is called. No check that walks files examines what is foreign.
+func (e *Env) Foreign(rel string) bool { return e.scopeOf().foreign(rel, false) }
+
+// ForeignDir reports whether nothing in a folder is the project's own, so that a walk need not enter it.
+func (e *Env) ForeignDir(rel string) bool { return e.scopeOf().foreign(rel, true) }
+
+// Tracking reports whether the examined tree is, or lies in, a Git repository. Without one nothing is known to
+// be tracked: the folders that tools fill are then left out by their name alone, and a result should say so.
+func (e *Env) Tracking() bool { return e.scopeOf().tracking() }
+
+// Excluded reports whether a repository-relative path is outside what file-walking checks examine: it is
+// foreign, or the configuration excludes it.
 func (e *Env) Excluded(rel string) bool {
-	return glob.Any(e.Config.Excludes(), glob.Clean(rel))
+	return e.Foreign(rel) || glob.Any(e.Config.Exclude, glob.Clean(rel))
+}
+
+// excludedDir reports whether the configuration excludes everything below a folder, so that a walk need not
+// enter it. Only a pattern that says so outright counts ("docs/**"): a pattern for some files of a folder
+// ("src/*") must not take the others with it.
+func (e *Env) excludedDir(rel string) bool {
+	for _, pattern := range e.Config.Exclude {
+		pattern = glob.Clean(pattern)
+		if pattern == "**" {
+			return true
+		}
+		if above, ok := strings.CutSuffix(pattern, "/**"); ok && glob.Match(above, rel) {
+			return true
+		}
+	}
+	return false
 }
 
 // MaxFileBytes bounds what native checks read from one file of the tree.
@@ -108,12 +151,15 @@ func (e *Env) close() {
 		e.root.Close()
 		e.root = nil
 	}
+	if e.ownScope && e.scope != nil {
+		e.scope.close()
+	}
 }
 
-// ReadFile reads a file of the tree by repository-relative path. The tree is untrusted input: a path or symbolic
-// link that leads outside the tree is refused, so a hostile repository cannot make secgate read — and then
-// report — files of the machine it runs on.
-func (e *Env) ReadFile(rel string) ([]byte, error) {
+// Open opens a regular file of the tree for reading, by repository-relative path. The tree is untrusted input:
+// a path or symbolic link that leads outside the tree is refused, so a hostile repository cannot make secgate
+// read — and then report — files of the machine it runs on. The caller closes the file and bounds what it reads.
+func (e *Env) Open(rel string) (*os.File, error) {
 	root, err := e.openRoot()
 	if err != nil {
 		return nil, err
@@ -122,13 +168,28 @@ func (e *Env) ReadFile(rel string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		f.Close()
+		return nil, fmt.Errorf("%s: 일반 파일이 아니에요", rel)
+	}
+	return f, nil
+}
+
+// ReadFile reads a whole file of the tree, with the confinement of Open. A file above MaxFileBytes is refused.
+func (e *Env) ReadFile(rel string) ([]byte, error) {
+	f, err := e.Open(rel)
+	if err != nil {
+		return nil, err
+	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
 		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s: 일반 파일이 아니에요", rel)
 	}
 	if info.Size() > MaxFileBytes {
 		return nil, fmt.Errorf("%s: %w", rel, ErrTooLarge)
@@ -154,7 +215,8 @@ func (e *Env) Exists(rel string) bool {
 }
 
 // Walk visits every regular file of the tree that is not excluded, in a stable order, giving its
-// repository-relative path. Symbolic links are not followed and not reported; excluded directories are not entered.
+// repository-relative path. Symbolic links are not followed and not reported; a folder is not entered when
+// nothing in it would be visited.
 func (e *Env) Walk(visit func(rel string, d fs.DirEntry) error) error {
 	return filepath.WalkDir(e.Root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -169,8 +231,7 @@ func (e *Env) Walk(visit func(rel string, d fs.DirEntry) error) error {
 		}
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			// A directory is skipped when everything below it is excluded.
-			if e.Excluded(rel + "/x") {
+			if e.ForeignDir(rel) || e.excludedDir(rel) {
 				return filepath.SkipDir
 			}
 			return nil

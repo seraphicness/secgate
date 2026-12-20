@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -451,7 +452,7 @@ func TestEnvTreatsTheTreeAsUntrusted(t *testing.T) {
 	write(root, "infra/main.tf", "x")
 	write(outside, "secret.txt", "host secret")
 	cfg, _ := config.Parse([]byte("version: 1\nexclude: [\"docs/**\"]\n"))
-	env := &Env{Root: root, Config: cfg}
+	env := &Env{Root: root, Config: cfg, Tools: testTools(t)}
 	defer env.close()
 
 	if data, err := env.ReadFile("src/app.go"); err != nil || string(data) != "package app" {
@@ -465,6 +466,22 @@ func TestEnvTreatsTheTreeAsUntrusted(t *testing.T) {
 	if _, err := env.ReadFile("src"); err == nil {
 		t.Error("reading a directory must fail")
 	}
+	// Open gives the same file for reading piece by piece, under the same confinement.
+	if f, err := env.Open("src/app.go"); err != nil {
+		t.Fatalf("Open: %v", err)
+	} else {
+		head := make([]byte, 7)
+		if _, err := io.ReadFull(f, head); err != nil || string(head) != "package" {
+			t.Errorf("Open read %q, %v", head, err)
+		}
+		f.Close()
+	}
+	for _, bad := range []string{"src", "nope.txt", "../" + filepath.Base(outside) + "/secret.txt", filepath.Join(outside, "secret.txt")} {
+		if f, err := env.Open(bad); err == nil {
+			f.Close()
+			t.Errorf("Open(%q) must fail", bad)
+		}
+	}
 	// A symbolic link that points out of the tree must not be followed (needs the right to create links).
 	link := filepath.Join(root, "src", "leak.txt")
 	if err := os.Symlink(filepath.Join(outside, "secret.txt"), link); err == nil {
@@ -473,6 +490,10 @@ func TestEnvTreatsTheTreeAsUntrusted(t *testing.T) {
 		}
 		if env.Exists("src/leak.txt") {
 			t.Error("Exists followed a link out of the tree")
+		}
+		if f, err := env.Open("src/leak.txt"); err == nil {
+			f.Close()
+			t.Error("Open followed a link out of the tree")
 		}
 	} else {
 		t.Logf("symbolic links cannot be created here (%v): link checks skipped", err)

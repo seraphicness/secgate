@@ -906,3 +906,63 @@ func sameDir(a, b string) (bool, error) {
 	}
 	return strings.EqualFold(filepath.Clean(ra), filepath.Clean(rb)), nil
 }
+
+// What Git tracks inside folders of a given name is what decides whether such a folder is examined.
+func TestTrackedUnder(t *testing.T) {
+	dir := newRepo(t)
+	for _, rel := range []string{"infra/target/main.tf", "target/a.txt", "x/node_modules/y/z.js", "plain/file.txt", "misc/target", "targets/not-a-match.txt"} {
+		write(t, dir, rel, "tracked\n")
+	}
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "files in folders that tools fill")
+	// A submodule mounted in such a folder, and one mounted under such a name: entries of the index that are folders.
+	head := git(t, dir, "rev-parse", "HEAD")
+	git(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+head+",deps/node_modules/sub")
+	git(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+head+",mounted/target")
+	// Not tracked: must not be listed.
+	write(t, dir, "target/build.out", "generated\n")
+	write(t, dir, "x/node_modules/dep/index.js", "installed\n")
+
+	ctx := context.Background()
+	got, err := open(t, dir).TrackedUnder(ctx, []string{"node_modules", "target"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(got)
+	want := []string{"deps/node_modules/sub", "infra/target/main.tf", "misc/target", "mounted/target", "target/a.txt", "x/node_modules/y/z.js"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("TrackedUnder =\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+
+	// Asked from a folder below the top, the answer covers that folder and is relative to it.
+	got, err = open(t, filepath.Join(dir, "infra")).TrackedUnder(ctx, []string{"node_modules", "target"})
+	if err != nil || len(got) != 1 || got[0] != "target/main.tf" {
+		t.Errorf("from a subfolder: %v, %v", got, err)
+	}
+	if got, err := open(t, dir).TrackedUnder(ctx, nil); err != nil || got != nil {
+		t.Errorf("no names: %v, %v", got, err)
+	}
+	if got, err := open(t, dir).TrackedUnder(ctx, []string{".venv"}); err != nil || len(got) != 0 {
+		t.Errorf("a name nothing is tracked under: %v, %v", got, err)
+	}
+	// A name is put into a path pattern: anything but a plain folder name is refused.
+	for _, bad := range []string{"", ".", "..", "a/b", `a\b`, "*", "tar?et", "a:b", "(x)", "!x", "[t]arget"} {
+		if _, err := open(t, dir).TrackedUnder(ctx, []string{bad}); err == nil {
+			t.Errorf("the name %q was accepted", bad)
+		}
+	}
+}
+
+// Without Git installed, a folder that cannot be a work tree is still recognised as none; a work tree is an error.
+func TestOpenWithoutGit(t *testing.T) {
+	repo := newRepo(t)
+	plain := t.TempDir()
+	tc := tools(t)
+	t.Setenv("PATH", t.TempDir())
+	if _, err := Open(context.Background(), tc, plain); !errors.Is(err, ErrNotARepo) {
+		t.Errorf("a folder without .git: want ErrNotARepo, got %v", err)
+	}
+	if _, err := Open(context.Background(), tc, filepath.Join(repo, "sub")); err == nil || errors.Is(err, ErrNotARepo) {
+		t.Errorf("a work tree that cannot be read must be an error, got %v", err)
+	}
+}

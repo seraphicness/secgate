@@ -96,6 +96,11 @@ func Open(ctx context.Context, tools *toolchain.Toolchain, dir string) (*Repo, e
 		r.safe = append(r.safe, filepath.ToSlash(real))
 	}
 	if _, err := toolchain.LookHost("git"); err != nil {
+		// Without Git nothing can be asked. That a folder with no ".git" at or above it is no work tree can be
+		// said without it, though.
+		if !hasGitEntry(abs) {
+			return nil, ErrNotARepo
+		}
 		return nil, fmt.Errorf("git 이 필요해요: %w", err)
 	}
 	out, err := r.source(ctx, toolchain.Cmd{}, "rev-parse", "--show-toplevel")
@@ -267,6 +272,49 @@ func (r *Repo) Tracked(ctx context.Context) ([]string, error) {
 		}
 	}
 	return files, nil
+}
+
+// TrackedUnder lists the paths Git tracks that lie in a folder with one of the given names, at any depth below
+// Dir, and the paths that carry such a name themselves (a submodule mounted there). They are relative to Dir,
+// with forward slashes. Only this repository is asked: what a submodule tracks is for the submodule to say.
+func (r *Repo) TrackedUnder(ctx context.Context, names []string) ([]string, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	args := []string{"ls-files", "-z", "--"}
+	for _, name := range names {
+		// The name goes into a path pattern: it must be a plain folder name.
+		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\*?[]{}:()!^\x00") {
+			return nil, fmt.Errorf("폴더 이름으로 쓸 수 없어요: %q", name)
+		}
+		args = append(args, ":(glob)**/"+name+"/**", ":(glob)**/"+name)
+	}
+	out, err := r.text(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, p := range strings.Split(out, "\x00") {
+		if p != "" {
+			paths = append(paths, p)
+		}
+	}
+	return paths, nil
+}
+
+// hasGitEntry reports whether dir or a folder above it holds a ".git" (a folder, or the file of a submodule or
+// linked work tree).
+func hasGitEntry(dir string) bool {
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
 }
 
 // MaxTopFileBytes bounds what ReadTopFile returns.

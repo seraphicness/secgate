@@ -103,6 +103,10 @@ func (r *Runner) Run(ctx context.Context, sel Selection) ([]*core.Result, error)
 		return nil, fmt.Errorf("%s 단계에 실행할 검사가 없어요", sel.Stage)
 	}
 
+	// What Git tracks is asked once and shared: every provider must have the same answer to "whose file is this?".
+	sc := newScope(ctx, r.Tools, root)
+	defer sc.close()
+
 	parallel := r.Parallel
 	if parallel <= 0 {
 		parallel = min(4, runtime.NumCPU())
@@ -117,7 +121,7 @@ func (r *Runner) Run(ctx context.Context, sel Selection) ([]*core.Result, error)
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			res := r.runOne(ctx, root, j.provider, j.image, j.skipped)
+			res := r.runOne(ctx, root, sc, j.provider, j.image, j.skipped)
 			results[i] = res
 			writeErrs[i] = res.WriteFile(filepath.Join(r.OutDir, "results", ResultFileName(res)))
 		}()
@@ -176,7 +180,7 @@ func (r *Runner) now() time.Time {
 }
 
 // runOne executes one provider and always returns a finished, valid result.
-func (r *Runner) runOne(ctx context.Context, root string, p Provider, image *ImageSubject, skipByFlag bool) *core.Result {
+func (r *Runner) runOne(ctx context.Context, root string, sc *scope, p Provider, image *ImageSubject, skipByFlag bool) *core.Result {
 	info := p.Info()
 	started := r.now().UTC()
 	log := r.Log.With(info.ID)
@@ -228,7 +232,7 @@ func (r *Runner) runOne(ctx context.Context, root string, p Provider, image *Ima
 	env := &Env{
 		Root: root, PolicyDir: policyDir, Config: r.Config, Common: common, settings: settings, WorkDir: work,
 		Tools: r.Tools, Redactor: r.Redactor, Resolver: r.Resolver, Log: log, Now: r.now,
-		CI: r.CI, Experimental: r.Experimental, Image: image,
+		CI: r.CI, Experimental: r.Experimental, Image: image, scope: sc,
 	}
 	defer env.close()
 
@@ -292,6 +296,13 @@ func (r *Runner) runOne(ctx context.Context, root string, p Provider, image *Ima
 		}
 	}
 
+	// A provider that asked which files are the project's, when Git could not say, examined a tree nobody could
+	// delimit. Nothing was left out of it meanwhile; the run still does not count.
+	if out.err == nil && env.scopeAsked.Load() {
+		if err := sc.failure(); err != nil {
+			out.err = fmt.Errorf("Git 이 추적하는 파일을 알아내지 못해서 어떤 파일이 프로젝트의 것인지 정할 수 없었어요: %w", err)
+		}
+	}
 	if out.res != nil && out.res.Status == core.StatusSkipped && out.err == nil {
 		return skipped(out.res.Skip, out.res.Reason)
 	}

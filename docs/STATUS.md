@@ -13,7 +13,7 @@
 | 설정 (엄격한 YAML, 환경 변수 치환, 검증) | `internal/config` | 완료 | |
 | 도구 고정 목록 | `internal/pins` | 완료 | Windows 실행 파일까지 실제로 받아 해시 확인 |
 | 도구 내려받기 · 해시 검증 · 격리 실행 · 도커 실행 | `internal/toolchain` | 완료 | 도커 경로는 CI(Linux)에서만 검증 가능 |
-| 제공자 등록 · 실행기 | `internal/engine` | 완료 | 플러그인 호스트는 예정 |
+| 제공자 등록 · 실행기 · 검사 범위(Git 추적 기준) | `internal/engine` | 완료 | 플러그인 호스트는 예정. 범위 규칙은 architecture.md §12 |
 | Git 질의 · 기록 사본 | `internal/gitx` | 완료 | |
 | 취약 예제 저장소 조립 | `internal/fixture`, `fixtures/` | 완료 | |
 | 제공자 테스트 도우미 | `internal/providers/ptest` | 완료 | |

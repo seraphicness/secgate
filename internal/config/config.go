@@ -24,11 +24,11 @@ const Version = 1
 // FileNames are looked up, in order, in the repository root.
 var FileNames = []string{"secgate.yml", "secgate.yaml", ".secgate/config.yml", ".secgate/config.yaml"}
 
-// AlwaysExcluded are dependency and build folders that never hold first-party source. They are skipped by the
-// source-stage scanners that walk files (secret history scanning is not affected: it reads Git, not folders).
-var AlwaysExcluded = []string{
-	"**/.git/**", "**/node_modules/**", "**/target/**", "**/.terraform/**", "**/.venv/**", "**/__pycache__/**", "**/.gradle/**",
-}
+// ToolFolders are the names of folders that tools fill with what is not the project's own source: installed
+// dependencies, build output, caches. The checks that walk files leave what lies in such a folder alone —
+// unless Git tracks it. The name of a folder must not be a way out of the examination: a file that is committed
+// is part of the project wherever it lies (see engine.Env.Foreign for the exact rule).
+var ToolFolders = []string{"node_modules", "target", ".terraform", ".venv", "__pycache__", ".gradle"}
 
 // Config is the whole of secgate.yml.
 type Config struct {
@@ -370,13 +370,6 @@ func (c *Config) ComponentOf(path string) string {
 		}
 	}
 	return ""
-}
-
-// Excludes is the full list of path patterns file-walking scanners skip.
-func (c *Config) Excludes() []string {
-	out := make([]string, 0, len(AlwaysExcluded)+len(c.Exclude))
-	out = append(out, AlwaysExcluded...)
-	return append(out, c.Exclude...)
 }
 
 // Dir is the directory relative paths in the configuration are resolved against.

@@ -335,9 +335,8 @@ func TestComponentsAndExcludes(t *testing.T) {
 			t.Errorf("ComponentOf(%q) = %q, want %q", path, got, want)
 		}
 	}
-	ex := c.Excludes()
-	if len(ex) != len(AlwaysExcluded)+1 || ex[len(ex)-1] != "docs/**" {
-		t.Errorf("Excludes = %v", ex)
+	if len(c.Exclude) != 1 || c.Exclude[0] != "docs/**" {
+		t.Errorf("Exclude = %v", c.Exclude)
 	}
 }
 
