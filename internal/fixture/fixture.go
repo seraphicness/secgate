@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/seraphicness/secgate/fixtures"
+	"github.com/seraphicness/secgate/internal/decoy"
 )
 
 // place maps template files to their path in the built repository.
@@ -93,7 +94,7 @@ func Build(dest string, opts Options) error {
 		if err != nil {
 			return err
 		}
-		token, err := fakeToken()
+		token, err := decoy.GitHubToken()
 		if err != nil {
 			return err
 		}
@@ -146,19 +147,6 @@ func git(dir string, args ...string) error {
 		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
 	}
 	return nil
-}
-
-// fakeToken has the shape of a GitHub personal access token and random contents.
-func fakeToken() (string, error) {
-	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-	raw := make([]byte, 36)
-	if _, err := rand.Read(raw); err != nil {
-		return "", err
-	}
-	for i, b := range raw {
-		raw[i] = alphabet[int(b)%len(alphabet)]
-	}
-	return "ghp_" + string(raw), nil
 }
 
 // fakeKey is a brand-new private key nobody uses.

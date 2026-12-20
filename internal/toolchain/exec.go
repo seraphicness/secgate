@@ -43,6 +43,9 @@ type Output struct {
 	ExitCode        int
 	Duration        time.Duration
 	StdoutTruncated bool
+	// StderrTruncated is set when the error output went over its bound. A caller that reads the tool's log
+	// to decide whether the run was complete must not trust a log that was cut.
+	StderrTruncated bool
 }
 
 const (
@@ -115,6 +118,52 @@ func LookHost(program string) (string, error) {
 		return "", fmt.Errorf("%s 를 찾지 못했어요: %w", program, err)
 	}
 	return filepath.Abs(path)
+}
+
+// deadEnd is an address nothing listens on: the first port of the loopback interface. A connection to it is
+// refused at once, without leaving the machine.
+const deadEnd = "127.0.0.1:1"
+
+// Sealed returns environment variables that cut a program off from the network and from other programs, as
+// far as an environment can. It is meant for a tool that reads untrusted input and needs neither — a scanner
+// that would otherwise fetch or run whatever the files it reads tell it to:
+//
+//   - PATH is an empty directory, so the tool cannot start git, hg or anything else the input names;
+//   - every proxy variable points at a closed local port, so a connection that honours proxies fails at once;
+//   - no certificate authority is trusted, where the platform takes its list from SSL_CERT_FILE (Linux, BSD);
+//   - the cloud metadata services, where a program can pick up the credentials of the machine, are unreachable.
+//
+// This is a barrier, not a sandbox: the program can still open a socket of its own accord, and a Go program
+// does not use a proxy for a loopback address. Give the result as Cmd.Env.
+func (t *Toolchain) Sealed() (map[string]string, error) {
+	dir := filepath.Join(t.private, "sealed")
+	noPrograms, noCAs := filepath.Join(dir, "bin"), filepath.Join(dir, "ca")
+	for _, d := range []string{noPrograms, noCAs} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	noCA := filepath.Join(dir, "ca.pem")
+	if err := os.WriteFile(noCA, nil, 0o600); err != nil {
+		return nil, err
+	}
+	env := map[string]string{
+		"PATH":          noPrograms,
+		"NO_PROXY":      "",
+		"no_proxy":      "",
+		"SSL_CERT_FILE": noCA,
+		"SSL_CERT_DIR":  noCAs,
+		// The AWS SDKs stop asking the instance metadata service; Google's are pointed at the dead end.
+		"AWS_EC2_METADATA_DISABLED": "true",
+		"GCE_METADATA_HOST":         deadEnd,
+		"GCE_METADATA_IP":           deadEnd,
+		"GCE_METADATA_ROOT":         deadEnd,
+		"GIT_TERMINAL_PROMPT":       "0",
+	}
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
+		env[name] = "http://" + deadEnd
+	}
+	return env, nil
 }
 
 // sandboxHome creates the throw-away directories a pinned tool sees as the user's home.
@@ -204,6 +253,7 @@ func (t *Toolchain) execute(ctx context.Context, path string, c Cmd, env map[str
 		Stderr:          stderr.buf.Bytes(),
 		Duration:        time.Since(start),
 		StdoutTruncated: stdout.truncated,
+		StderrTruncated: stderr.truncated,
 	}
 	name := filepath.Base(path)
 	if ctxErr := ctx.Err(); ctxErr != nil {

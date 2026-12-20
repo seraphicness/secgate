@@ -24,6 +24,7 @@ import (
 
 	"github.com/seraphicness/secgate/internal/checks"
 	"github.com/seraphicness/secgate/internal/core"
+	"github.com/seraphicness/secgate/internal/decoy"
 	"github.com/seraphicness/secgate/internal/gitx"
 	"github.com/seraphicness/secgate/internal/providers/ptest"
 )
@@ -457,7 +458,7 @@ func installFakeGit(t *testing.T, cut string) {
 // newToken returns random text shaped like a credential, for planting in test repositories.
 func newToken(t *testing.T) string {
 	t.Helper()
-	token, err := fakeToken()
+	token, err := decoy.GitHubToken()
 	if err != nil {
 		t.Fatal(err)
 	}

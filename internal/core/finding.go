@@ -26,11 +26,16 @@ const (
 	KindPosture     Kind = "posture"      // misconfiguration of the live cloud account or repository settings
 	KindConfig      Kind = "config"       // the security setup itself is incomplete or was weakened
 	KindCoverage    Kind = "coverage"     // a control of a required standard has no evidence
+	// KindGap is not a weakness but a hole in the examination: something a check was supposed to look at and
+	// could not (a file it could not parse, a module it could not load). What was not examined cannot be
+	// called clean, so it is reported — and judged by the gate — like any other finding.
+	KindGap Kind = "gap"
 )
 
 var kinds = map[Kind]bool{
 	KindVuln: true, KindSecret: true, KindSAST: true, KindIaC: true, KindCI: true, KindDAST: true,
 	KindRedTeam: true, KindSupplyChain: true, KindPosture: true, KindConfig: true, KindCoverage: true,
+	KindGap: true,
 }
 
 // Valid reports whether k is a known kind.

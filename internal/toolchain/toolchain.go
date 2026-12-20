@@ -143,6 +143,10 @@ func (t *Toolchain) Close() error {
 // Pins returns the pin list in use.
 func (t *Toolchain) Pins() *pins.Set { return t.pins }
 
+// Offline reports whether downloads are forbidden: a provider that keeps data of its own between runs (a
+// vulnerability database) must then work with what is already in the cache.
+func (t *Toolchain) Offline() bool { return t.opts.Offline }
+
 // AllowUnpinned reports whether development fallbacks are permitted.
 func (t *Toolchain) AllowUnpinned() bool { return t.opts.AllowUnpinned }
 

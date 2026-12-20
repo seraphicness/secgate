@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -47,6 +48,21 @@ func TestMain(m *testing.M) {
 		for i := 0; i < 64; i++ {
 			os.Stdout.Write(chunk)
 		}
+	case "flooderr":
+		chunk := bytes.Repeat([]byte("e"), 64<<10)
+		for i := 0; i < 4; i++ {
+			os.Stderr.Write(chunk)
+		}
+	case "reach":
+		// What a program that reads untrusted input could reach for: another program, and the network.
+		_, gitErr := exec.LookPath("git")
+		request, _ := http.NewRequest(http.MethodGet, "https://registry.example.invalid/v1/modules", nil)
+		proxy, _ := http.ProxyFromEnvironment(request)
+		answer := map[string]any{"git": gitErr == nil, "proxy": ""}
+		if proxy != nil {
+			answer["proxy"] = proxy.String()
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(answer)
 	case "exit3":
 		fmt.Fprintln(os.Stderr, "boom: Authorization: Bearer abcDEF123456789xyz")
 		os.Exit(3)
@@ -258,6 +274,14 @@ func TestPoisonedCacheIsDetected(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(cached); sum(got) != sum(file) {
 		t.Error("the cache still holds the planted file")
+	}
+}
+
+func TestOfflineIsVisibleToProviders(t *testing.T) {
+	on, _, _ := setup(t, "demo", []byte("x"), sum([]byte("x")), func(o *Options) { o.Offline = true })
+	off, _, _ := setup(t, "demo", []byte("x"), sum([]byte("x")), nil)
+	if !on.Offline() || off.Offline() {
+		t.Fatalf("Offline() = %v and %v, want true and false", on.Offline(), off.Offline())
 	}
 }
 
@@ -492,6 +516,96 @@ func TestOutputIsBoundedAndFlagged(t *testing.T) {
 	full, err := tc.Run(context.Background(), tool, Cmd{Env: map[string]string{"SECGATE_TEST_HELPER": "flood"}})
 	if err != nil || full.StdoutTruncated || len(full.Stdout) != 64*(64<<10) {
 		t.Fatalf("an output within the limit must be complete: %d bytes, truncated=%v, %v", len(full.Stdout), full.StdoutTruncated, err)
+	}
+}
+
+// A caller that reads a tool's log to learn whether the run was complete must be told when the log was cut.
+func TestErrorOutputIsBoundedAndFlagged(t *testing.T) {
+	tc, tool := demoTool(t)
+	out, err := tc.Run(context.Background(), tool, Cmd{Env: map[string]string{"SECGATE_TEST_HELPER": "flooderr"}, MaxStderr: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Stderr) != 1000 || !out.StderrTruncated || out.StdoutTruncated {
+		t.Fatalf("kept %d bytes, truncated=%v (stdout %v); want 1000, true, false", len(out.Stderr), out.StderrTruncated, out.StdoutTruncated)
+	}
+	full, err := tc.Run(context.Background(), tool, Cmd{Env: map[string]string{"SECGATE_TEST_HELPER": "flooderr"}})
+	if err != nil || full.StderrTruncated || len(full.Stderr) != 4*(64<<10) {
+		t.Fatalf("an output within the limit must be complete: %d bytes, truncated=%v, %v", len(full.Stderr), full.StderrTruncated, err)
+	}
+}
+
+// Under the sealed environment a tool finds no other program and is sent to a dead end for the network,
+// whatever the machine's own settings are.
+func TestSealedEnvironment(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed: nothing to hide")
+	}
+	// Settings of the machine that would open the way again.
+	t.Setenv("HTTPS_PROXY", "http://proxy.example.invalid:3128")
+	t.Setenv("NO_PROXY", "*")
+	t.Setenv("SSL_CERT_FILE", "/etc/ssl/certs/ca-certificates.crt")
+	tc, tool := demoTool(t)
+
+	reach := func(env map[string]string) (git bool, proxy string) {
+		t.Helper()
+		env["SECGATE_TEST_HELPER"] = "reach"
+		out, err := tc.Run(context.Background(), tool, Cmd{Env: env})
+		if err != nil || out.ExitCode != 0 {
+			t.Fatalf("run failed: %v %s", err, out.Stderr)
+		}
+		var answer struct {
+			Git   bool   `json:"git"`
+			Proxy string `json:"proxy"`
+		}
+		if err := json.Unmarshal(out.Stdout, &answer); err != nil {
+			t.Fatal(err)
+		}
+		return answer.Git, answer.Proxy
+	}
+	if git, proxy := reach(map[string]string{}); !git || proxy != "" {
+		t.Fatalf("without the seal the tool should find git and, with NO_PROXY=*, use no proxy (git=%v proxy=%q)", git, proxy)
+	}
+	sealed, err := tc.Sealed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if git, proxy := reach(sealed); git || proxy != "http://127.0.0.1:1" {
+		t.Errorf("sealed: git found=%v, proxy=%q; want no git and the dead end", git, proxy)
+	}
+
+	out, err := tc.Run(context.Background(), tool, Cmd{Env: func() map[string]string {
+		env, _ := tc.Sealed()
+		env["SECGATE_TEST_HELPER"] = "env"
+		return env
+	}()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env map[string]string
+	if err := json.Unmarshal(out.Stdout, &env); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"} {
+		if env[name] != "http://127.0.0.1:1" {
+			t.Errorf("%s = %q", name, env[name])
+		}
+	}
+	if v, set := env["NO_PROXY"]; v != "" {
+		t.Errorf("NO_PROXY = %q (set=%v): an exemption would open the way around the dead end", v, set)
+	}
+	if env["AWS_EC2_METADATA_DISABLED"] != "true" || env["GCE_METADATA_HOST"] != "127.0.0.1:1" || env["GIT_TERMINAL_PROMPT"] != "0" {
+		t.Errorf("metadata services are not closed off: %v", env)
+	}
+	// The directories the tool is pointed at exist, are private and hold nothing.
+	for _, name := range []string{"PATH", "SSL_CERT_DIR"} {
+		entries, err := os.ReadDir(env[name])
+		if err != nil || len(entries) != 0 || !strings.HasPrefix(env[name], tc.private) {
+			t.Errorf("%s = %q must be an empty private directory (%v, %d entries)", name, env[name], err, len(entries))
+		}
+	}
+	if info, err := os.Stat(env["SSL_CERT_FILE"]); err != nil || info.Size() != 0 || !strings.HasPrefix(env["SSL_CERT_FILE"], tc.private) {
+		t.Errorf("SSL_CERT_FILE = %q must be an empty private file (%v)", env["SSL_CERT_FILE"], err)
 	}
 }
 

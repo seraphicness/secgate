@@ -42,6 +42,7 @@ import (
 
 	"github.com/seraphicness/secgate/internal/checks"
 	"github.com/seraphicness/secgate/internal/core"
+	"github.com/seraphicness/secgate/internal/decoy"
 	"github.com/seraphicness/secgate/internal/engine"
 	"github.com/seraphicness/secgate/internal/gitx"
 	"github.com/seraphicness/secgate/internal/toolchain"
@@ -220,7 +221,7 @@ func newSentinel() (*sentinel, error) {
 	if err != nil {
 		return nil, err
 	}
-	token, err := fakeToken()
+	token, err := decoy.GitHubToken()
 	if err != nil {
 		return nil, err
 	}
@@ -241,26 +242,6 @@ func randomHex(n int) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(raw), nil
-}
-
-// fakeToken returns random text in the shape of a GitHub personal access token. It is valid nowhere. Tokens with
-// few distinct characters are not used: a scanner may dismiss them as too regular to be a credential.
-func fakeToken() (string, error) {
-	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-	for {
-		raw := make([]byte, 36)
-		if _, err := rand.Read(raw); err != nil {
-			return "", err
-		}
-		distinct := make(map[byte]bool)
-		for i, b := range raw {
-			raw[i] = alphabet[int(b)%len(alphabet)]
-			distinct[raw[i]] = true
-		}
-		if len(distinct) >= 24 {
-			return "ghp_" + string(raw), nil
-		}
-	}
 }
 
 // configText returns the gitleaks configuration: the given rules plus the rule that finds the sentinel's marker.

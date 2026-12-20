@@ -66,6 +66,7 @@ func TestNormalizeRejectsMalformed(t *testing.T) {
 		"no id":          func(f *Finding) { f.ID = "" },
 		"no title":       func(f *Finding) { f.Title = "  \n " },
 		"bad kind":       func(f *Finding) { f.Kind = "bug" },
+		"no kind":        func(f *Finding) { f.Kind = "" },
 		"bad severity":   func(f *Finding) { f.Severity = "HIGH" },
 		"bad confidence": func(f *Finding) { f.Confidence = "certain" },
 		"negative line":  func(f *Finding) { f.Location.Line = -1 },
@@ -383,5 +384,22 @@ func TestLocationString(t *testing.T) {
 		if got := loc.String(); got != want {
 			t.Errorf("Location%+v.String() = %q, want %q", loc, got, want)
 		}
+	}
+}
+
+// Every kind a finding may carry is known, and a hole in the examination is one of them: it is reported and
+// judged like a weakness.
+func TestKinds(t *testing.T) {
+	for _, k := range []Kind{KindVuln, KindSecret, KindSAST, KindIaC, KindCI, KindDAST, KindRedTeam, KindSupplyChain, KindPosture, KindConfig, KindCoverage, KindGap} {
+		if !k.Valid() {
+			t.Errorf("kind %q is not accepted", k)
+		}
+	}
+	if len(kinds) != 12 {
+		t.Errorf("%d kinds are known: a new one needs a place in this test", len(kinds))
+	}
+	gap := Finding{Provider: "trivy", Check: "iac.misconfig", ID: "gap.iac-unparsed", Kind: KindGap, Severity: SeverityHigh, Title: "읽지 못한 파일", Location: Location{Path: "infra/main.tf"}}
+	if err := gap.Normalize(); err != nil {
+		t.Fatalf("a gap finding was rejected: %v", err)
 	}
 }
