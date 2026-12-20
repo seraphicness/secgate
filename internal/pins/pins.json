@@ -1,0 +1,162 @@
+{
+  "binaries": {
+    "trivy": {
+      "repo": "aquasecurity/trivy",
+      "tag": "v0.77.0",
+      "version": "0.77.0",
+      "bin": "trivy",
+      "assets": {
+        "linux/amd64": {
+          "file": "trivy_0.77.0_Linux-64bit.tar.gz",
+          "sha256": "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+        },
+        "linux/arm64": {
+          "file": "trivy_0.77.0_Linux-ARM64.tar.gz",
+          "sha256": "fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595"
+        },
+        "darwin/amd64": {
+          "file": "trivy_0.77.0_macOS-64bit.tar.gz",
+          "sha256": "80418b41b3371b2013a28d438f6051e0d430ba6619a71efb4bcb423b367fdfd7"
+        },
+        "darwin/arm64": {
+          "file": "trivy_0.77.0_macOS-ARM64.tar.gz",
+          "sha256": "83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5"
+        },
+        "windows/amd64": {
+          "file": "trivy_0.77.0_windows-64bit.zip",
+          "sha256": "a9edb7f1fa8cc1617368dc9012a949448f37e0649f3995028bf15d0915115ceb"
+        }
+      }
+    },
+    "gitleaks": {
+      "repo": "gitleaks/gitleaks",
+      "tag": "v8.30.1",
+      "version": "8.30.1",
+      "bin": "gitleaks",
+      "assets": {
+        "linux/amd64": {
+          "file": "gitleaks_8.30.1_linux_x64.tar.gz",
+          "sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        },
+        "linux/arm64": {
+          "file": "gitleaks_8.30.1_linux_arm64.tar.gz",
+          "sha256": "e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080"
+        },
+        "darwin/amd64": {
+          "file": "gitleaks_8.30.1_darwin_x64.tar.gz",
+          "sha256": "dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709"
+        },
+        "darwin/arm64": {
+          "file": "gitleaks_8.30.1_darwin_arm64.tar.gz",
+          "sha256": "b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5"
+        },
+        "windows/amd64": {
+          "file": "gitleaks_8.30.1_windows_x64.zip",
+          "sha256": "d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e"
+        }
+      }
+    },
+    "cosign": {
+      "repo": "sigstore/cosign",
+      "tag": "v3.1.7",
+      "version": "3.1.7",
+      "bin": "cosign",
+      "raw": true,
+      "assets": {
+        "linux/amd64": {
+          "file": "cosign-linux-amd64",
+          "sha256": "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe"
+        },
+        "linux/arm64": {
+          "file": "cosign-linux-arm64",
+          "sha256": "c84ae4e7cf6e53144927a255cc74f160d737d916332d2e78eec681ec33b90977"
+        },
+        "darwin/amd64": {
+          "file": "cosign-darwin-amd64",
+          "sha256": "95e7b4de8ede9874d7e3550e80ba792341490fa6ad33b8dd704dec9fa86943b6"
+        },
+        "darwin/arm64": {
+          "file": "cosign-darwin-arm64",
+          "sha256": "b631fe3891235e5359c0564b789b958862b36cb16ef476954caac7e57c150522"
+        },
+        "windows/amd64": {
+          "file": "cosign-windows-amd64.exe",
+          "sha256": "be12bfd0f59136ea1c044edbca976a15b448a931239c58e020edc90dd6721695"
+        }
+      }
+    },
+    "zizmor": {
+      "repo": "zizmorcore/zizmor",
+      "tag": "v1.33.1",
+      "version": "1.33.1",
+      "bin": "zizmor",
+      "assets": {
+        "linux/amd64": {
+          "file": "zizmor-x86_64-unknown-linux-gnu.tar.gz",
+          "sha256": "3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43"
+        },
+        "linux/arm64": {
+          "file": "zizmor-aarch64-unknown-linux-gnu.tar.gz",
+          "sha256": "aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35"
+        },
+        "darwin/amd64": {
+          "file": "zizmor-x86_64-apple-darwin.tar.gz",
+          "sha256": "8b609d38243c6dd6ddd29bf93d02d886eb507383fe4735b1cde73e66e4de4f29"
+        },
+        "darwin/arm64": {
+          "file": "zizmor-aarch64-apple-darwin.tar.gz",
+          "sha256": "68516d45723aac36e9c87c47d56e8418009fcb919c6ceb44514d85b9d0c1c011"
+        },
+        "windows/amd64": {
+          "file": "zizmor-x86_64-pc-windows-msvc.zip",
+          "sha256": "f02ebeedf651da468b4de19d31f0609050af74e11be41dc46d82e355cf44f68b"
+        }
+      }
+    },
+    "cargo-audit": {
+      "repo": "rustsec/rustsec",
+      "tag": "cargo-audit/v0.23.0",
+      "version": "0.23.0",
+      "bin": "cargo-audit",
+      "assets": {
+        "linux/amd64": {
+          "file": "cargo-audit-x86_64-unknown-linux-musl-v0.23.0.tgz",
+          "sha256": "4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811"
+        },
+        "linux/arm64": {
+          "file": "cargo-audit-aarch64-unknown-linux-gnu-v0.23.0.tgz",
+          "sha256": "00eff3158429b9629abe8748e971f29f99ee53d4cff54a25072cbb15167bdda8"
+        },
+        "darwin/amd64": {
+          "file": "cargo-audit-x86_64-apple-darwin-v0.23.0.tgz",
+          "sha256": "845ec02452dd233c292be887700ac99a38a697299423081ee0d8ea1a0c961464"
+        },
+        "darwin/arm64": {
+          "file": "cargo-audit-aarch64-apple-darwin-v0.23.0.tgz",
+          "sha256": "84101204e5b8013c9a8d7251766aebdef3e7fa1a3ef040cde44d65b48b8c4056"
+        },
+        "windows/amd64": {
+          "file": "cargo-audit-x86_64-pc-windows-msvc-v0.23.0.zip",
+          "sha256": "aafeb61206730029601a72e669a12231f8674427e6248d02f6cb382cb36d56b4"
+        }
+      }
+    }
+  },
+  "images": {
+    "semgrep": {
+      "image": "semgrep/semgrep",
+      "tag": "1.190.0",
+      "digest": "sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402"
+    },
+    "checkov": {
+      "image": "bridgecrew/checkov",
+      "tag": "3.4.15",
+      "digest": "sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc"
+    },
+    "zap": {
+      "image": "ghcr.io/zaproxy/zaproxy",
+      "tag": "2.17.1",
+      "digest": "sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c"
+    }
+  }
+}
