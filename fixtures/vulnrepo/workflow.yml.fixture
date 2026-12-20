@@ -1,0 +1,18 @@
+# Intentionally bad — fixture for CI scanners. It is copied into a temporary repository and never runs.
+name: bad
+on:
+  pull_request_target:
+  issue_comment:
+permissions: write-all
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: some-org/some-action@main
+      - run: echo "Title is ${{ github.event.issue.title }}"
+      - run: npm install && npm test
+        env:
+          TOKEN: ${{ secrets.DEPLOY_TOKEN }}

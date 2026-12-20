@@ -1,0 +1,42 @@
+[
+ {
+  "RuleID": "github-pat",
+  "Description": "Uncovered a GitHub Personal Access Token, potentially leading to unauthorized repository access and sensitive content exposure.",
+  "StartLine": 2,
+  "EndLine": 2,
+  "StartColumn": 15,
+  "EndColumn": 54,
+  "Match": "REDACTED",
+  "Secret": "REDACTED",
+  "File": "config/settings.env",
+  "SymlinkFile": "",
+  "Commit": "dae7d5626681a12ff2ba9822ae65a6e66c060ada",
+  "Entropy": 4.884184,
+  "Author": "fixture",
+  "Email": "fixture@example.invalid",
+  "Date": "2026-12-20T13:43:23Z",
+  "Message": "fixture",
+  "Tags": [],
+  "Fingerprint": "dae7d5626681a12ff2ba9822ae65a6e66c060ada:config/settings.env:github-pat:2"
+ },
+ {
+  "RuleID": "private-key",
+  "Description": "Identified a Private Key, which may compromise cryptographic security and sensitive data encryption.",
+  "StartLine": 1,
+  "EndLine": 27,
+  "StartColumn": 1,
+  "EndColumn": 30,
+  "Match": "REDACTED",
+  "Secret": "REDACTED",
+  "File": "config/deploy_key.pem",
+  "SymlinkFile": "",
+  "Commit": "dae7d5626681a12ff2ba9822ae65a6e66c060ada",
+  "Entropy": 6.020903,
+  "Author": "fixture",
+  "Email": "fixture@example.invalid",
+  "Date": "2026-12-20T13:43:23Z",
+  "Message": "fixture",
+  "Tags": [],
+  "Fingerprint": "dae7d5626681a12ff2ba9822ae65a6e66c060ada:config/deploy_key.pem:private-key:1"
+ }
+]

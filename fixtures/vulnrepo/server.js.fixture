@@ -1,0 +1,23 @@
+// Intentionally vulnerable — fixture for SAST scanners. Never run this.
+const express = require('express')
+const { exec } = require('child_process')
+
+const app = express()
+
+app.get('/ping', (req, res) => {
+  exec('ping -c 1 ' + req.query.host, (err, out) => res.send(out))
+})
+
+app.get('/calc', (req, res) => {
+  res.send(String(eval(req.query.expr)))
+})
+
+app.get('/hello', (req, res) => {
+  res.send('<h1>Hello ' + req.query.name + '</h1>')
+})
+
+app.get('/go', (req, res) => {
+  res.redirect(req.query.next)
+})
+
+app.listen(4999)

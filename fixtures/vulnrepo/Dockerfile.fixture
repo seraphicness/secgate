@@ -1,0 +1,8 @@
+# Intentionally bad — fixture for IaC scanners. Never build this for real use.
+FROM node:14.15.0
+ADD https://example.com/install.sh /tmp/install.sh
+RUN curl -sSL https://example.com/setup.sh | sh
+COPY . /app
+WORKDIR /app
+EXPOSE 22
+CMD ["node", "server.js"]

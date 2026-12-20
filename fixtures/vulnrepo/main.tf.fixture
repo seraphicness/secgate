@@ -1,0 +1,50 @@
+# Intentionally bad — fixture for IaC scanners. Never apply this.
+resource "google_storage_bucket" "public" {
+  name     = "vulnrepo-public-bucket"
+  location = "US"
+}
+
+resource "google_storage_bucket_iam_member" "public" {
+  bucket = google_storage_bucket.public.name
+  role   = "roles/storage.objectViewer"
+  member = "allUsers"
+}
+
+resource "google_compute_firewall" "ssh_world" {
+  name    = "ssh-from-anywhere"
+  network = "default"
+
+  allow {
+    protocol = "tcp"
+    ports    = ["22", "3389"]
+  }
+
+  source_ranges = ["0.0.0.0/0"]
+}
+
+resource "google_compute_instance" "vm" {
+  name         = "vulnrepo-vm"
+  machine_type = "e2-micro"
+  zone         = "us-central1-a"
+
+  boot_disk {
+    initialize_params {
+      image = "debian-cloud/debian-12"
+    }
+  }
+
+  network_interface {
+    network = "default"
+    access_config {}
+  }
+
+  metadata = {
+    enable-oslogin         = "false"
+    block-project-ssh-keys = "false"
+    serial-port-enable     = "true"
+  }
+
+  service_account {
+    scopes = ["cloud-platform"]
+  }
+}

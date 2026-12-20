@@ -1,0 +1,4 @@
+# Intentionally outdated — fixture for the image scanner. Built only inside the self-test, never pushed anywhere real.
+FROM alpine:3.10.0
+COPY nm /app/node_modules
+CMD ["sh"]

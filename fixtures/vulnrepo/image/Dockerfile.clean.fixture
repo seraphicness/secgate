@@ -1,0 +1,4 @@
+# The "good" counterpart: nothing installed, nothing to report.
+FROM scratch
+COPY hello.txt /hello.txt
+CMD ["/hello.txt"]

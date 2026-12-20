@@ -1,0 +1,8 @@
+// Intentionally vulnerable — fixture for SAST scanners. Never run this.
+use std::process::Command;
+
+fn main() {
+    let user_input = std::env::args().nth(1).unwrap_or_default();
+    let out = Command::new("sh").arg("-c").arg(format!("ls {}", user_input)).output().unwrap();
+    println!("{}", String::from_utf8_lossy(&out.stdout));
+}
