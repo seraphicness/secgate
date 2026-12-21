@@ -1,0 +1,8 @@
+[package]
+name = "secgate-plugin"
+description = "The plugin side of the secgate plugin protocol (standard library only)."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]

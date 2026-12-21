@@ -1,0 +1,9 @@
+[package]
+name = "proto-scan"
+description = "secgate plugin: private keys built into binary files."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+secgate-plugin = { path = "../secgate-plugin" }

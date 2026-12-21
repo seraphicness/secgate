@@ -9,6 +9,7 @@ package providers
 
 import (
 	"github.com/seraphicness/secgate/internal/engine"
+	"github.com/seraphicness/secgate/internal/plugin"
 	"github.com/seraphicness/secgate/internal/providers/cargoaudit"
 	"github.com/seraphicness/secgate/internal/providers/checkov"
 	"github.com/seraphicness/secgate/internal/providers/codeql"
@@ -36,6 +37,7 @@ func All() []engine.Provider {
 		dependabot.New(),
 		gcp.New(),
 		gitleaks.New(),
+		plugin.NewProtoScan(),
 		redteam.New(),
 		script.New(),
 		semgrep.New(),
