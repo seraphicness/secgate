@@ -20,7 +20,7 @@ func TestAll(t *testing.T) {
 	if !sort.StringsAreSorted(ids) {
 		t.Errorf("not sorted by id: %v", ids)
 	}
-	want := []string{"cargo-audit", "cosign", "dependabot", "gitleaks", "suppressions", "trivy", "zizmor"}
+	want := []string{"cargo-audit", "cosign", "dependabot", "gitleaks", "script", "suppressions", "trivy", "zizmor"}
 	if len(ids) != len(want) {
 		t.Fatalf("providers %v, want %v", ids, want)
 	}

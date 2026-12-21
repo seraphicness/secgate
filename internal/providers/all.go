@@ -16,6 +16,7 @@ import (
 	"github.com/seraphicness/secgate/internal/providers/suppressions"
 	"github.com/seraphicness/secgate/internal/providers/trivy"
 	"github.com/seraphicness/secgate/internal/providers/zizmor"
+	"github.com/seraphicness/secgate/internal/script"
 )
 
 // All returns a new instance of every built-in provider, sorted by provider id. A new provider is added as
@@ -26,6 +27,7 @@ func All() []engine.Provider {
 		cosign.New(),
 		dependabot.New(),
 		gitleaks.New(),
+		script.New(),
 		suppressions.New(),
 		trivy.New(),
 		zizmor.New(),

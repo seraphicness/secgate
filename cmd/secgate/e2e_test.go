@@ -178,7 +178,7 @@ func TestBinaryOnSyntheticTrees(t *testing.T) {
 		for _, p := range list {
 			ids = append(ids, p.ID)
 		}
-		if got := strings.Join(ids, ","); got != "cargo-audit,dependabot,gitleaks,suppressions,trivy,zizmor,cosign,coverage" {
+		if got := strings.Join(ids, ","); got != "cargo-audit,dependabot,gitleaks,script,suppressions,trivy,zizmor,cosign,coverage" {
 			t.Errorf("providers: %s", got)
 		}
 	})
