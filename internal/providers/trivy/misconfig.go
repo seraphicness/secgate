@@ -456,7 +456,7 @@ func (s *scan) addMisconfigurations(scans []scanned) {
 				if result.Type == typeDockerfile || m.Type == typeDockerfile {
 					check = checks.ContainerBuild.ID
 				}
-				failures = append(failures, failedCheck{scan: i, terraform: result.Type == typeTerraform, check: check, m: m, at: at})
+				failures = append(failures, failedCheck{scan: i, terraform: result.Type == typeTerraform && sc.run.plan == 0, check: check, m: m, at: at})
 			}
 		}
 	}

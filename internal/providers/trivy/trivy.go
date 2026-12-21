@@ -51,6 +51,16 @@
 //     examined at all, and neither is the Go toolchain a go.mod asks for. The vulnerability scan therefore runs
 //     with --detection-priority comprehensive, which examines both at the lowest version they allow. That
 //     version may not be the one installed; a build that could install it is what is reported.
+//   - Its reader for Terraform plans written as JSON is not fit for a gate: of repeated blocks it keeps the
+//     first, a value that ends the text it is written into goes on as code (a comment that hides results, a
+//     module from beside, a function that reads a file), a reference without a dot crashes it, and a null in
+//     a list breaks the whole plan. So secgate writes the code of such a plan itself (planread.go,
+//     plancode.go) — every block, every value as a value, a reference only where it is one — and Trivy
+//     examines that code with its ordinary Terraform scanner. A run counts only when Trivy logs that it
+//     parsed the code to its end and left nothing out; otherwise the plan as a whole is reported as not
+//     examined. A saved plan (snapshot) goes to Trivy's own reader, whose code lies in memory. A planted plan
+//     of each form proves on every run that examines one what that run relies on (planCanary,
+//     writtenPlanCanary).
 //
 // What is left open, and known:
 //
@@ -58,8 +68,8 @@
 //     know of it. Nothing of what it read reaches a result; that it was read cannot be undone.
 //   - A module whose source is written like that of a registry on the machine itself ("127.0.0.1:8443/a/b/c")
 //     makes Trivy open a TLS connection to that port. No request follows: no certificate is trusted.
-//   - Taken for modules outside the tree although nothing leaves it: the modules a saved plan (snapshot) holds
-//     above its own root, a module named with a backslash, and a module that a folder scanned by itself takes
+//   - Taken for modules outside the tree although nothing leaves it: a module named with a backslash, and a
+//     module that a folder scanned by itself takes
 //     from beside it when that folder lies two levels down or more (a "proc" in a "dev"). The folder is then
 //     examined without Terraform, and reported so.
 //   - Terraform code can compute the path of the directory Trivy runs in and of the home directory it is given
@@ -90,6 +100,14 @@
 //   - Terraform modules that are not in the tree and were not downloaded beforehand ("gap.terraform-module"),
 //     all the Terraform code of a folder one of whose modules lies outside the tree ("gap.terraform-outside"),
 //     and whatever depends on variables that have no value in the tree;
+//   - of a Terraform plan written as JSON: which settings are blocks is taken from the plan's description of
+//     the code, not from the provider's schema, so a block of a resource the description does not cover is
+//     examined as a value; blocks of a set have no order, and a reference to the n-th of them may point to
+//     another; the instances of a count or for_each share one name in the code (findings tell them apart by
+//     their address); numbers are read as floating point; a value not known before apply is absent, and a
+//     reference is written only for a setting that has no value; resources that are only in the prior state
+//     (a targeted plan) are not examined. The plan's values, secrets among them, lie in the written file in
+//     secgate's private work folder for the length of the run;
 //   - Ansible playbooks and roles, of which nothing says by its name that it is one: they are not examined
 //     and not reported (the "checkov" provider);
 //   - what a link in the tree points to: links are not followed, and not reported;

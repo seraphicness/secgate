@@ -244,7 +244,7 @@ func planGap(rel string, why planUnfit, detail string) core.Finding {
 	case planUnreadable:
 		description = "이 파일은 이름(.tfplan 또는 tfplan)으로 보아 저장된 Terraform plan 인데, plan 을 담은 압축 파일도 아니고 JSON 으로 적은 plan 도 아니에요. 암호화됐거나 깨졌거나 다른 형식의 파일일 수 있어요. Trivy 는 이런 파일을 아무 말 없이 건너뛰어서, 이 plan 이 무엇을 만드는지는 확인하지 못했어요."
 	case planTooLarge:
-		description = fmt.Sprintf("Trivy 는 plan 을 통째로 메모리에 올려서 읽고, 크기에 한도를 두지 않아요. 이 파일은 secgate 가 정한 한도(저장된 plan: 안에 든 파일 %d개, 코드와 plan 을 푼 크기 %d MiB, 파일 목록 %d MiB / JSON 으로 적은 plan: %d MiB)를 넘어서 Trivy 에게 주지 않았어요.", maxPlanEntries, maxPlanCode>>20, maxPlanDirectory>>20, maxPlanJSON>>20)
+		description = fmt.Sprintf("plan 은 통째로 메모리에 올려서 읽어요. 이 파일은 secgate 가 정한 한도(저장된 plan: 안에 든 파일 %d개, 코드와 plan 을 푼 크기 %d MiB, 파일 목록 %d MiB / JSON 으로 적은 plan: %d MiB)를 넘어서 검사하지 않았어요.", maxPlanEntries, maxPlanCode>>20, maxPlanDirectory>>20, maxPlanJSON>>20)
 	case planTooMany:
 		description = fmt.Sprintf("plan 은 하나씩 따로 검사하는데, 한 번의 검사에서 %d개까지만 해요. 이 plan 은 그 뒤에 있어서 검사하지 못했어요.", maxPlanRuns)
 		remediation = "지난 plan 을 저장소에서 지우거나, 검사할 필요가 없는 plan 의 위치를 secgate.yml 의 exclude 에 넣어 주세요."
@@ -252,14 +252,17 @@ func planGap(rel string, why planUnfit, detail string) core.Finding {
 		description = "이 plan 을 검사용 폴더에 옮기지 못했어요. 파일을 읽을 수 없거나, 검사하는 동안 파일이 바뀌었거나, 옮겨야 하는 plan 들의 크기가 한도를 넘었을 때 그래요."
 		remediation = "파일을 읽을 수 있는 상태인지 확인하고 다시 실행해 주세요. plan 을 저장소에 둘 필요가 없으면 지워 주세요."
 	case planFailed:
-		description = "Trivy 가 이 plan 을 읽다가 실패했어요. plan 이 깨졌거나, Trivy 가 처리하지 못하는 내용이 들어 있어요. 다른 파일의 검사에는 영향이 없지만, 이 plan 이 무엇을 만드는지는 확인하지 못했어요."
+		description = "Trivy 가 이 plan(JSON plan 은 secgate 가 옮겨 적은 코드)을 검사하다가 실패했거나, 일부를 검사하지 못했어요. 다른 파일의 검사에는 영향이 없지만, 이 plan 이 무엇을 만드는지는 확인하지 못했어요."
 		if detail != "" {
 			description += " (" + detail + ")"
 		}
 		remediation = "plan 을 다시 만들어 주세요(`terraform plan -out`, `terraform show -json`). 저장소에 둘 필요가 없으면 지워 주세요."
 	case planSilent:
-		description = "Trivy 가 이 파일에 대해 아무 결과도 내지 않았어요. plan 으로 받아들이지 않았거나(JSON 이 끝까지 올바르지 않음, 너무 큰 숫자 등), plan 안에 검사할 코드가 없다는 뜻이에요. Trivy 는 이런 파일을 아무 말 없이 건너뛰어요."
+		description = "Trivy 가 이 plan 에 대해 아무 결과도 내지 않았거나, JSON plan 을 옮겨 적은 코드를 끝까지 읽었다는 기록을 남기지 않았어요. plan 으로 받아들이지 않았거나 검사할 코드가 없다는 뜻이에요. Trivy 는 이런 파일을 아무 말 없이 건너뛰어요."
 		remediation = "plan 을 다시 만들어 주세요(`terraform plan -out`, `terraform show -json`). plan 이 아닌 파일이면 secgate.yml 의 exclude 에 넣어 주세요."
+	case planNotWritten:
+		description = "secgate 는 JSON 으로 적은 plan 을 직접 Terraform 코드로 옮겨 적어 검사하는데, 이 plan 은 옮겨 적을 수 없었어요: " + detail + ". plan 의 일부만 검사하면 빠진 부분이 통과한 것처럼 보이므로, 이 plan 은 통째로 검사하지 않았어요."
+		remediation = "plan 을 다시 만들어 주세요(`terraform show -json <plan>`). Terraform 이 만든 그대로의 파일이어야 해요. plan 이 아닌 파일이면 secgate.yml 의 exclude 에 넣어 주세요."
 	}
 	return gap(checks.IaCMisconfig.ID, gapPlanUnread, rel, "", title, description, remediation)
 }

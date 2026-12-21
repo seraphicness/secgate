@@ -1,0 +1,37 @@
+# The YAML values of the table under "package-ecosystem" in the options reference, in the order of the table,
+# each with the package managers the table names for it. Made by a script from the page as it was on 2026-12-21:
+# https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference
+apm	APM
+bazel	Bazel
+bun	Bun
+bundler	Bundler
+cargo	Cargo
+composer	Composer
+conda	Conda
+deno	Deno
+devcontainers	Dev containers
+docker	Docker
+docker-compose	Docker Compose
+dotnet-sdk	.NET SDK
+helm	Helm Charts
+mix	Hex
+julia	Julia
+elm	elm-package
+gitsubmodule	git submodule
+github-actions	GitHub Actions
+gomod	Go modules
+gradle	Gradle
+maven	Maven
+nix	Nix flakes
+npm	npm, pnpm, yarn
+nuget	NuGet
+opentofu	OpenTofu
+pip	pip, pip-compile, pipenv, poetry
+pre-commit	pre-commit
+pub	pub
+rust-toolchain	Rust toolchain
+sbt	sbt
+swift	Swift
+terraform	Terraform
+uv	uv
+vcpkg	vcpkg

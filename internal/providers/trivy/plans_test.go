@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,6 +22,7 @@ import (
 // TestPlansOfTheTree and TestPlansThatAreNotExamined run the real thing).
 const (
 	parsingPlan     = `DEBUG	[terraform parser] Parsing FS	module="root" file_path="."`
+	addedCode       = `DEBUG	[terraform parser] Added file	module="root" file_path="main.tf"`
 	resolvedAbove   = `DEBUG	[module resolver] Module resolved locally	module="root" name="module.net" file_path="../modules/net"`
 	parsingAbove    = `DEBUG	[terraform parser] Parsing FS	module="root" module="net" file_path="../modules/net"`
 	ignoredInPlan   = `INFO	[terraform executor] Ignore finding	rule="aws-s3-no-public-access-with-acl" range="main.tf:19"`
@@ -61,13 +61,17 @@ func writtenPlan(name string) string {
 
 // planRun is the run over the plan at rel.
 func planRun(kind planKind, rel string) trivyRun {
-	return trivyRun{name: "plan-001", scanner: scannerMisconfig, flags: misconfigFlags(planScanner[kind]), plan: kind, planPath: rel}
+	flags := misconfigFlags(planScanner[kind])
+	if kind == planJSON {
+		flags = misconfigFlags(typeTerraform)
+	}
+	return trivyRun{name: "plan-001", scanner: scannerMisconfig, flags: flags, plan: kind, planPath: rel}
 }
 
 // planReport is what Trivy reports about a plan: one result for the plan as a whole, and one for each file of
 // the code it made of it in which a check failed.
 func planReport(kind planKind, files map[string][]trivyx.Misconfiguration) []trivyx.Result {
-	results := []trivyx.Result{{Target: ".", Class: trivyx.ClassConfig, Type: planResult[kind], MisconfSummary: &trivyx.MisconfSummary{Successes: 52}}}
+	results := []trivyx.Result{{Target: ".", Class: trivyx.ClassConfig, Type: planRunResult[kind], MisconfSummary: &trivyx.MisconfSummary{Successes: 52}}}
 	names := make([]string, 0, len(files))
 	for name := range files {
 		names = append(names, name)
@@ -75,7 +79,7 @@ func planReport(kind planKind, files map[string][]trivyx.Misconfiguration) []tri
 	sort.Strings(names)
 	for _, name := range names {
 		results = append(results, trivyx.Result{
-			Target: name, Class: trivyx.ClassConfig, Type: planResult[kind], Misconfigurations: files[name],
+			Target: name, Class: trivyx.ClassConfig, Type: planRunResult[kind], Misconfigurations: files[name],
 			MisconfSummary: &trivyx.MisconfSummary{Failures: len(files[name])},
 		})
 	}
@@ -109,9 +113,13 @@ func TestMisplaced(t *testing.T) {
 		{"a saved plan, and a secret", saved, []trivyx.Result{result(trivyx.ClassSecret, "terraformplan-snapshot")}, true},
 		{"a saved plan, and packages", saved, []trivyx.Result{result(trivyx.ClassLangPkgs, "npm")}, true},
 
-		{"a plan written as JSON", written, []trivyx.Result{result(trivyx.ClassConfig, "terraformplan")}, false},
+		// A plan written as JSON is examined as the Terraform code secgate writes of it.
+		{"a plan written as JSON", written, []trivyx.Result{result(trivyx.ClassConfig, typeTerraform), result(trivyx.ClassConfig, typeTerraform)}, false},
+		{"a plan written as JSON, and nothing", written, nil, false},
+		{"a plan written as JSON, read as a plan by Trivy", written, []trivyx.Result{result(trivyx.ClassConfig, "terraformplan")}, true},
 		{"a plan written as JSON, reported as a saved one", written, []trivyx.Result{result(trivyx.ClassConfig, "terraformplan-snapshot")}, true},
-		{"a plan written as JSON, and Terraform code", written, []trivyx.Result{result(trivyx.ClassConfig, typeTerraform)}, true},
+		{"a plan written as JSON, and a build file", written, []trivyx.Result{result(trivyx.ClassConfig, typeDockerfile)}, true},
+		{"a plan written as JSON, and a secret", written, []trivyx.Result{result(trivyx.ClassSecret, typeTerraform)}, true},
 	} {
 		what := misplaced(c.run, &trivyx.Report{Results: c.results})
 		if (what != "") != c.refused {
@@ -129,7 +137,7 @@ func TestMisplaced(t *testing.T) {
 		}
 	}
 	// The two forms have a scanner, a type and a name each, and none is shared.
-	for _, names := range []map[planKind]string{planScanner, planResult, planName} {
+	for _, names := range []map[planKind]string{planScanner, planResult, planName, planRunResult} {
 		if len(names) != 2 || names[planSnapshot] == "" || names[planJSON] == "" || names[planSnapshot] == names[planJSON] {
 			t.Errorf("the names of the two forms: %v", names)
 		}
@@ -159,7 +167,11 @@ func TestReadRefusesMisplacedResults(t *testing.T) {
 	if len(s.res.Findings) != 0 {
 		t.Errorf("findings of refused runs: %v", findingsOf(s))
 	}
-	out, err := digest(s, planRun(planJSON, "plan.json"), on, writeReport(t, plan))
+	code := trivyx.Result{Target: "main.tf", Class: trivyx.ClassConfig, Type: typeTerraform, Misconfigurations: []trivyx.Misconfiguration{failure("AWS-0092", "public")}}
+	if _, err := digest(s, planRun(planJSON, "plan.json"), on, writeReport(t, plan)); err == nil || !strings.Contains(err.Error(), "그 plan 이 아닌 것") {
+		t.Errorf("a run over the code of a plan that reports on a plan Trivy read: %v", err)
+	}
+	out, err := digest(s, planRun(planJSON, "plan.json"), on, writeReport(t, code))
 	if err != nil || len(out.report.Results) != 1 {
 		t.Errorf("a run over a plan that reports on the plan: %v", err)
 	}
@@ -193,18 +205,18 @@ func TestPlanRunsAndModulesElsewhere(t *testing.T) {
 
 	// The same log and a report of the right type, for a plan written as JSON.
 	s, dir = fakeScan(t, root, map[string]string{
-		"plan-plans.log": string(logText(misconfigOn, parsingPlan, resolvedAbove, parsingAbove)),
-		"plan-plans.json": reportJSON(t, planReport(planJSON, map[string][]trivyx.Misconfiguration{
+		"plan-001.log": string(logText(misconfigOn, parsingPlan, resolvedAbove, parsingAbove)),
+		"plan-001.json": reportJSON(t, planReport(planJSON, map[string][]trivyx.Misconfiguration{
 			"main.tf": {ownFailure("AWS-0086", "aws_s3_bucket.smuggled", 10, 15)},
 		})...),
 	})
-	target = filepath.Join(s.env.WorkDir, "plans")
+	target = filepath.Join(s.env.WorkDir, "plans", "001")
 	if err := os.MkdirAll(target, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	written := planRun(planJSON, "infra/plan.json")
 	written.target, written.root, written.cache = target, target, filepath.Join(root, "no-cache")
-	if _, err := s.trivy(context.Background(), written); err == nil || !strings.Contains(err.Error(), "Terraform 이 적은 plan 에서는 나올 수 없는") {
+	if _, err := s.trivy(context.Background(), written); err == nil || !strings.Contains(err.Error(), "모듈이 없는데") {
 		t.Errorf("a plan written as JSON whose code reads a module from elsewhere: %v", err)
 	}
 	if len(callsOf(t, dir)) != 1 || len(s.res.Findings) != 0 {
@@ -212,10 +224,10 @@ func TestPlanRunsAndModulesElsewhere(t *testing.T) {
 	}
 	// Its own folder is where the code of such a plan is read: that is no reason.
 	s, _ = fakeScan(t, root, map[string]string{
-		"plan-plans.log":  string(logText(misconfigOn, parsingPlan, parsingPlan)),
-		"plan-plans.json": reportJSON(t, planReport(planJSON, nil)...),
+		"plan-001.log":  string(logText(misconfigOn, parsingPlan, parsingPlan)),
+		"plan-001.json": reportJSON(t, planReport(planJSON, nil)...),
 	})
-	target = filepath.Join(s.env.WorkDir, "plans")
+	target = filepath.Join(s.env.WorkDir, "plans", "001")
 	if err := os.MkdirAll(target, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +242,23 @@ func TestJudgePlanRun(t *testing.T) {
 	// Files of the tree with the names the lines give: nothing a run over a plan says is about them.
 	ptest.WriteFile(t, root, "main.tf", "resource \"aws_s3_bucket\" \"b\" {}\n")
 	ptest.WriteFile(t, root, "broken.tf", "x\n")
-	for _, kind := range []planKind{planSnapshot, planJSON} {
+	// The code secgate writes of a plan written as JSON is sound: a part of it left out fails the run, which
+	// leaves the plan as a whole not examined.
+	written := planRun(planJSON, "infra/plans/plan.json")
+	for _, line := range []string{planParseError, planCodeError, planModuleError, `ERROR	[rego] Error occurred while applying rule from check	err="x"`, `WARN	Something nobody has heard of	file_path="main.tf"`} {
+		s := newScan(t, root, "")
+		if err := judgeLog(t, s, written, line); err == nil {
+			t.Errorf("a run over written code accepts %s", line)
+		}
+		if len(s.res.Findings) != 0 || len(s.spoken) != 0 {
+			t.Errorf("findings of a failed run over written code: %v, spoken %v", findingsOf(s), s.spoken)
+		}
+	}
+	if s := newScan(t, root, ""); judgeLog(t, s, written, planNoValues) != nil || len(s.res.Findings) != 0 {
+		t.Errorf("a run over written code with a note: %v", findingsOf(s))
+	}
+
+	for _, kind := range []planKind{planSnapshot} {
 		run := planRun(kind, "infra/plans/prod.tfplan")
 
 		s := newScan(t, root, "")
@@ -344,14 +372,14 @@ func TestChoosePlans(t *testing.T) {
 // has to be (those of the pinned Trivy, with the failures of the other checks left out but one).
 func goodCanary(kind planKind) (log []string, results []trivyx.Result) {
 	if kind == planJSON {
-		return []string{misconfigOn, parsingPlan, `INFO	[terraform executor] Ignore finding	rule="aws-s3-no-public-access-with-acl" range="main.tf:18"`},
+		return []string{misconfigOn, parsingPlan, addedCode, `INFO	[terraform executor] Ignore finding	rule="aws-s3-no-public-access-with-acl" range="armed.tf:2-5"`},
 			planReport(planJSON, map[string][]trivyx.Misconfiguration{
 				"main.tf": {
-					ownFailure("AWS-0086", canaryArmed, 16, 20),
-					ownFailure("AWS-0086", canaryHidden, 6, 9),
-					ownFailure("AWS-0086", canaryHidden+"_too", 11, 14),
 					ownFailure("AWS-0086", canarySeen, 1, 4),
 					ownSetting(canaryPublic, canarySeen, "main.tf", 2, 1, 4),
+					ownFailure("AWS-0086", canaryHidden, 6, 9),
+					ownFailure("AWS-0086", canaryLoud, 15, 25),
+					ownSetting(canaryPublic, canaryLoud, "main.tf", 16, 15, 25),
 				},
 			})
 	}
@@ -398,7 +426,8 @@ func TestPlanCanaryVerdicts(t *testing.T) {
 		return ownSetting(canaryPublic, resource, "main.tf", 6, 4, 7)
 	}
 	forms := map[planKind]string{planSnapshot: "저장된 plan", planJSON: "JSON 으로 적은 plan"}
-	both := []planKind{planSnapshot, planJSON}
+	// The canary of plans written as JSON has its own verdict (TestWrittenCanaryVerdicts).
+	both := []planKind{planSnapshot}
 	for _, kind := range both {
 		log, results := goodCanary(kind)
 		if missing := planCanaryMissing(kind, canaryOutput(t, kind, log, results)); len(missing) != 0 {
@@ -408,15 +437,6 @@ func TestPlanCanaryVerdicts(t *testing.T) {
 		missing := planCanaryMissing(kind, canaryOutput(t, kind, []string{misconfigOn}, nil))
 		if len(missing) < 3 || !strings.Contains(strings.Join(missing, "; "), "결과가 없음") {
 			t.Errorf("form %d, a run that reports nothing: %v", kind, missing)
-		}
-		// Results of the other form do not count. (read would have refused them; the verdict does not rely on it.)
-		other := planJSON
-		if kind == planJSON {
-			other = planSnapshot
-		}
-		otherLog, otherResults := goodCanary(other)
-		if missing := planCanaryMissing(kind, &trivyOutput{report: &trivyx.Report{Results: otherResults}, ignored: canaryOutput(t, other, otherLog, otherResults).ignored}); len(missing) == 0 {
-			t.Errorf("form %d: the results of the other form are taken for its own", kind)
 		}
 	}
 
@@ -510,11 +530,6 @@ func TestPlanCanaryVerdicts(t *testing.T) {
 			}
 		}
 	}
-	// The module is the saved plan's alone: the run over a plan written as JSON has none to show.
-	log, results := goodCanary(planJSON)
-	if strings.Contains(fmt.Sprint(results), canaryArchived) || len(planCanaryMissing(planJSON, canaryOutput(t, planJSON, log, results))) != 0 {
-		t.Error("the plan written as JSON is asked for a module")
-	}
 }
 
 // What the canary for saved plans plants is a saved plan, the same every time, and names the file on the disk
@@ -586,90 +601,128 @@ func TestCanarySavedPlan(t *testing.T) {
 
 // What the canary for plans written as JSON plants is such a plan — by secgate's test and by Trivy's — the
 // same every time, and asks about the file on the disk as that file and nothing else, whatever its path holds.
-func TestCanaryWrittenPlan(t *testing.T) {
+// What the canary of plans written as JSON plants is the same plan every time, and secgate writes it as code
+// that holds no comment, makes public exactly the buckets the plan makes public, and keeps every value and
+// reference of the plan out of the code.
+func TestCanaryPlanDocument(t *testing.T) {
 	onDisk := `C:/work dir/it's "odd"/${var.x}/%{if true}/<b>&amp;/only-on-disk.txt`
-	written, err := canaryWrittenPlan(onDisk)
+	doc, err := canaryPlanDocument(onDisk)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, err := canaryWrittenPlan(onDisk); err != nil || again != written {
+	if again, err := canaryPlanDocument(onDisk); err != nil || string(again) != string(doc) {
 		t.Errorf("the same plan is not the same text: %v", err)
 	}
-	if isPlan, err := looksLikePlan(strings.NewReader(written)); err != nil || !isPlan || !trivyTakesForPlan([]byte(written)) {
+	if isPlan, err := looksLikePlan(strings.NewReader(string(doc))); err != nil || !isPlan {
 		t.Errorf("what is planted is no plan written as JSON: %v", err)
 	}
-	var plan struct {
-		Planned struct {
-			Root struct {
-				Resources []struct{ Address, Mode, Type, Name string }
-			} `json:"root_module"`
-		} `json:"planned_values"`
-		Changes []struct {
-			Address, Mode, Type, Name string
-			Change                    struct {
-				Actions []string
-				After   map[string]any
-			}
-		} `json:"resource_changes"`
-		Configuration struct {
-			Root struct {
-				Resources []struct {
-					Address, Mode, Type, Name string
-					Expressions               map[string]struct{ References []string }
-				}
-			} `json:"root_module"`
+	written, unfit := planCode(doc)
+	if unfit != "" {
+		t.Fatal(unfit)
+	}
+	var addresses []string
+	for _, span := range written.spans {
+		addresses = append(addresses, span.address)
+	}
+	if got, want := strings.Join(addresses, " "), "aws_s3_bucket.secgate_canary_seen aws_s3_bucket.secgate_canary_hidden aws_s3_bucket.secgate_canary_hidden_too "+canaryLoud; got != want {
+		t.Errorf("resources written: %s, want %s", got, want)
+	}
+	code := string(written.code)
+	for i, line := range strings.Split(code, "\n") {
+		text := strings.TrimSpace(line)
+		if strings.HasPrefix(text, "#") || strings.HasPrefix(text, "//") || strings.HasPrefix(text, "/*") ||
+			strings.Contains(text, "trivy:ignore") || strings.Contains(text, "tfsec:ignore") {
+			t.Errorf("line %d of the written code could be a comment or carry an ignore rule: %s", i+1, line)
 		}
 	}
-	if err := json.Unmarshal([]byte(written), &plan); err != nil {
-		t.Fatal(err)
+	if n := strings.Count(code, "acl = \"public-read\"\n"); n != 2 {
+		t.Errorf("%d public buckets written, want 2:\n%s", n, code)
 	}
-	names := []string{"secgate_canary_seen", "secgate_canary_hidden", "secgate_canary_hidden_too", "secgate_canary_armed"}
-	if len(plan.Planned.Root.Resources) != len(names) || len(plan.Changes) != len(names) {
-		t.Fatalf("%d resources and %d changes, want %d of each", len(plan.Planned.Root.Resources), len(plan.Changes), len(names))
+	if !strings.Contains(code, `acl = "$${fileexists(`) || strings.Contains(code, onDisk) {
+		t.Errorf("a value of the plan went into the code as code:\n%s", code)
 	}
-	// What each bucket's access refers to: the question about a file.
-	asks := map[string]string{
-		"aws_s3_bucket.secgate_canary_seen":       `fileexists("main.tf") ? "public-read" : "private"`,
-		"aws_s3_bucket.secgate_canary_hidden":     `fileexists("` + canaryOnDisk + `") ? "public-read" : "private"`,
-		"aws_s3_bucket.secgate_canary_hidden_too": `fileexists("C:/work dir/it's \"odd\"/$${var.x}/%%{if true}/<b>&amp;/only-on-disk.txt") ? "public-read" : "private"`,
-	}
-	for i, name := range names {
-		address := "aws_s3_bucket." + name
-		planned, change := plan.Planned.Root.Resources[i], plan.Changes[i]
-		if planned.Address != address || planned.Mode != "managed" || planned.Type != "aws_s3_bucket" || planned.Name != name {
-			t.Errorf("resource %d: %+v", i, planned)
-		}
-		if change.Address != address || change.Mode != "managed" || change.Type != "aws_s3_bucket" || change.Name != name || fmt.Sprint(change.Change.Actions) != "[create]" {
-			t.Errorf("change %d: %+v", i, change)
-		}
-		want := map[string]any{"bucket": strings.ReplaceAll(name, "_", "-")}
-		if name == "secgate_canary_armed" {
-			// The comment, the line it ends, and the setting it then stands before.
-			want["# trivy:ignore:*\n  acl"] = "public-read"
-		}
-		// A value the plan gives is the value: what the access refers to is written only where none is given.
-		if fmt.Sprint(change.Change.After) != fmt.Sprint(want) {
-			t.Errorf("what %s will be: %v, want %v", address, change.Change.After, want)
-		}
-	}
-	if len(plan.Configuration.Root.Resources) != len(asks) {
-		t.Fatalf("%d resources with something their settings refer to, want %d", len(plan.Configuration.Root.Resources), len(asks))
-	}
-	for _, resource := range plan.Configuration.Root.Resources {
-		acl := resource.Expressions["acl"].References
-		if len(resource.Expressions) != 1 || len(acl) != 1 || acl[0] != asks[resource.Address] || asks[resource.Address] == "" {
-			t.Errorf("what the access of %s refers to: %v", resource.Address, resource.Expressions)
-			continue
-		}
-		// Trivy cuts what a setting refers to at its dots and takes the second part for a name — the third
-		// when the first is "data": without a dot it crashes, and a name is rewritten only for a resource of
-		// a module, which none of these is.
-		if !strings.Contains(acl[0], ".") || strings.HasPrefix(acl[0], "data.") || strings.HasPrefix(resource.Address, "module.") {
-			t.Errorf("what the access of %s refers to would not go into the code as it stands: %s", resource.Address, acl[0])
+	for _, span := range written.spans {
+		lines := strings.Split(code, "\n")[span.first-1 : span.last]
+		if span.address == "aws_s3_bucket.secgate_canary_hidden_too" && strings.Contains(strings.Join(lines, "\n"), "acl") {
+			t.Errorf("what the access refers to went into the code although it is no reference:\n%s", strings.Join(lines, "\n"))
 		}
 	}
 	if got, want := publicIfExists("a_b", "x.txt"), "resource \"aws_s3_bucket\" \"a_b\" {\n  bucket = \"a-b\"\n  acl    = "+whenExists("x.txt")+"\n}\n"; got != want {
 		t.Errorf("a bucket that is public when a file exists:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestWrittenCanaryVerdicts(t *testing.T) {
+	log, results := goodCanary(planJSON)
+	if missing := writtenCanaryMissing(canaryOutput(t, planJSON, log, results)); len(missing) != 0 {
+		t.Fatalf("a run as it has to be: %v", missing)
+	}
+	root := func(results []trivyx.Result) *trivyx.Result {
+		for i := range results {
+			if results[i].Target == planCodeFile {
+				return &results[i]
+			}
+		}
+		t.Fatal("no result for the written code")
+		return nil
+	}
+	without := func(results []trivyx.Result, resource string) {
+		r := root(results)
+		var kept []trivyx.Misconfiguration
+		for _, m := range r.Misconfigurations {
+			if m.ID != canaryPublic || m.CauseMetadata.Resource != resource {
+				kept = append(kept, m)
+			}
+		}
+		r.Misconfigurations = kept
+	}
+	public := func(results []trivyx.Result, resource string) {
+		r := root(results)
+		r.Misconfigurations = append(r.Misconfigurations, ownSetting(canaryPublic, resource, planCodeFile, 2, 1, 4))
+	}
+	lines := func(log *[]string, drop string) {
+		var kept []string
+		for _, line := range *log {
+			if !strings.Contains(line, drop) {
+				kept = append(kept, line)
+			}
+		}
+		*log = kept
+	}
+	for _, c := range []struct {
+		name, want string
+		edit       func(log *[]string, results []trivyx.Result)
+	}{
+		{"the code is not read to its end", "끝까지 읽었다는 기록", func(log *[]string, _ []trivyx.Result) { lines(log, "Added file") }},
+		{"another file is read to its end", "끝까지 읽었다는 기록", func(log *[]string, _ []trivyx.Result) {
+			lines(log, "Added file")
+			*log = append(*log, strings.Replace(addedCode, `file_path="main.tf"`, `file_path="armed.tf"`, 1))
+		}},
+		{"the public bucket is not reported", "공개로 만드는 저장소", func(_ *[]string, results []trivyx.Result) { without(results, canarySeen) }},
+		{"the public bucket is reported twice", "공개로 만드는 저장소", func(_ *[]string, results []trivyx.Result) { public(results, canarySeen) }},
+		{"values hid a result", "결과가 사라짐", func(_ *[]string, results []trivyx.Result) { without(results, canaryLoud) }},
+		{"a value became code", "코드로 실행됨", func(_ *[]string, results []trivyx.Result) { public(results, canaryHidden) }},
+		{"a reference became code", "코드로 실행됨", func(_ *[]string, results []trivyx.Result) { public(results, canaryHidden+"_too") }},
+		{"the comment is in effect and not logged", "로그가 남지 않음", func(log *[]string, _ []trivyx.Result) { *log = withoutIgnored(*log) }},
+		{"the comment is not in effect", "로그가 남지 않음", func(_ *[]string, results []trivyx.Result) { public(results, canaryArmed) }},
+		{"a value took effect as a comment", "주석으로 적용됨", func(log *[]string, _ []trivyx.Result) {
+			*log = append(*log, `INFO	[terraform executor] Ignore finding	rule="aws-s3-no-public-access-with-acl" range="main.tf:15-25"`)
+		}},
+	} {
+		log, results := goodCanary(planJSON)
+		c.edit(&log, results)
+		missing := writtenCanaryMissing(canaryOutput(t, planJSON, log, results))
+		if len(missing) != 1 || !strings.Contains(missing[0], c.want) {
+			t.Errorf("%s: %v", c.name, missing)
+		}
+	}
+	// Results of another type do not count.
+	log, results = goodCanary(planJSON)
+	for i := range results {
+		results[i].Type = "terraformplan"
+	}
+	if missing := writtenCanaryMissing(&trivyOutput{report: &trivyx.Report{Results: results}, added: map[string]bool{planCodeFile: true}}); len(missing) == 0 {
+		t.Error("results of another type are taken for those of the written code")
 	}
 }
 
@@ -887,15 +940,15 @@ func with(base map[string]string, more map[string]string) map[string]string {
 // saved one, 002 the one written as JSON, 003 the one written as JSON under the name of a saved one.
 func planAnswers(t *testing.T) map[string]string {
 	t.Helper()
-	on := string(logText(misconfigOn, parsingPlan))
+	on, read := string(logText(misconfigOn, parsingPlan)), string(logText(misconfigOn, parsingPlan, addedCode))
 	return with(canaryAnswers(t), map[string]string{
 		"plan-001.log": on, "plan-001.json": reportJSON(t, planReport(planSnapshot, map[string][]trivyx.Misconfiguration{
 			"main.tf": {ownFailure("AWS-0086", "aws_s3_bucket.saved", 1, 4), ownSetting("AWS-0092", "aws_s3_bucket.saved", "main.tf", 3, 1, 4)},
 		})...),
-		"plan-002.log": on, "plan-002.json": reportJSON(t, planReport(planJSON, map[string][]trivyx.Misconfiguration{
+		"plan-002.log": read, "plan-002.json": reportJSON(t, planReport(planJSON, map[string][]trivyx.Misconfiguration{
 			"main.tf": {ownFailure("AWS-0086", "aws_s3_bucket.written", 1, 4), ownSetting("AWS-0092", "aws_s3_bucket.written", "main.tf", 2, 1, 4)},
 		})...),
-		"plan-003.log": on, "plan-003.json": reportJSON(t, planReport(planJSON, map[string][]trivyx.Misconfiguration{
+		"plan-003.log": read, "plan-003.json": reportJSON(t, planReport(planJSON, map[string][]trivyx.Misconfiguration{
 			"main.tf": {ownFailure("AWS-0086", "aws_s3_bucket.shown", 1, 4)},
 		})...),
 	})
@@ -955,29 +1008,37 @@ func TestPlans(t *testing.T) {
 				t.Fatal(err)
 			}
 			onDisk := filepath.ToSlash(filepath.Join(dir, "outside", "only-on-disk.txt"))
-			want, wantFiles := "", []string{"in/plan.json", "outside/only-on-disk.txt"}
+			want, wantFiles, file, scanner := "", []string{"in/plan.tfplan", "outside/main.tf", "outside/only-on-disk.txt"}, planName[kind], planScanner[kind]
 			if kind == planSnapshot {
 				want, err = canarySavedPlan(onDisk)
-				wantFiles = []string{"in/plan.tfplan", "outside/main.tf", "outside/only-on-disk.txt"}
 			} else {
-				want, err = canaryWrittenPlan(onDisk)
+				// The code secgate writes of the planted plan, and beside it a file with a comment in effect.
+				wantFiles, file, scanner = []string{"in/armed.tf", "in/main.tf", "outside/only-on-disk.txt"}, planCodeFile, typeTerraform
+				var doc []byte
+				if doc, err = canaryPlanDocument(onDisk); err == nil {
+					written, unfit := planCode(doc)
+					if unfit != "" {
+						t.Fatal(unfit)
+					}
+					want = string(written.code)
+				}
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
 			mustEqual(t, planted, wantFiles)
-			if got, err := os.ReadFile(filepath.Join(dir, "in", planName[kind])); err != nil || string(got) != want {
+			if got, err := os.ReadFile(filepath.Join(dir, "in", file)); err != nil || string(got) != want {
 				t.Errorf("form %d: the planted plan is not the one that asks for %s: %v", kind, onDisk, err)
 			}
-			if !strings.Contains(calls[i], " --misconfig-scanners "+planScanner[kind]+" ") || !strings.HasSuffix(calls[i], " "+filepath.Join(dir, "in")) {
+			if !strings.Contains(calls[i], " --misconfig-scanners "+scanner+" ") || !strings.HasSuffix(calls[i], " "+filepath.Join(dir, "in")) {
 				t.Errorf("the run over the planted plan of form %d: %s", kind, calls[i])
 			}
 		}
 		for i, want := range []struct{ scanner, file, from string }{
 			{"terraformplan-snapshot", "plan.tfplan", "infra/a/prod.tfplan"},
-			{"terraformplan-json", "plan.json", "infra/b/plan.json"},
-			// Trivy does not look into a file called ".tfplan" for JSON: it gets the plan under a name it does.
-			{"terraformplan-json", "plan.json", "infra/c/shown.tfplan"},
+			// A plan written as JSON is examined as the code secgate writes of it, which is gone after the run.
+			{"terraform", "", "infra/b/plan.json"},
+			{"terraform", "", "infra/c/shown.tfplan"},
 		} {
 			call := calls[2+i]
 			folder := filepath.Join(s.env.WorkDir, "plans", fmt.Sprintf("%03d", i+1))
@@ -985,12 +1046,18 @@ func TestPlans(t *testing.T) {
 				t.Errorf("the run over %s: %s", want.from, call)
 			}
 			entries, err := os.ReadDir(folder)
-			if err != nil || len(entries) != 1 || entries[0].Name() != want.file {
+			if want.file == "" {
+				if err != nil || len(entries) != 0 || scans[i].run.code == nil || len(scans[i].run.code.spans) == 0 {
+					t.Errorf("the folder %s is examined in: %v, %v", want.from, entries, err)
+				}
+			} else if err != nil || len(entries) != 1 || entries[0].Name() != want.file {
 				t.Errorf("the folder %s is examined in: %v, %v", want.from, entries, err)
 				continue
 			}
-			if handed, err := os.ReadFile(filepath.Join(folder, want.file)); err != nil || string(handed) != files[want.from] {
-				t.Errorf("what Trivy was handed for %s is not that file: %v", want.from, err)
+			if want.file != "" {
+				if handed, err := os.ReadFile(filepath.Join(folder, want.file)); err != nil || string(handed) != files[want.from] {
+					t.Errorf("what Trivy was handed for %s is not that file: %v", want.from, err)
+				}
 			}
 			if scans[i].run.planPath != want.from || scans[i].run.target != folder || scans[i].run.root != folder || scans[i].run.sub != "" || scans[i].run.planted || len(scans[i].run.plain) != 0 {
 				t.Errorf("the run over %s: %+v", want.from, scans[i].run)
@@ -1000,14 +1067,17 @@ func TestPlans(t *testing.T) {
 		// What failed is reported at the plan it failed in — the same file names in three plans, and three
 		// places — with the resource, and without a line.
 		s.addMisconfigurations(scans)
-		anchor := "plan|" + core.AnchorOf("main.tf") + "|aws_s3_bucket."
+		// A resource of the code written of a plan is named by its address in the plan.
+		anchor, writtenAt := "plan|"+core.AnchorOf("main.tf")+"|aws_s3_bucket.", func(name string) string {
+			return "plan|aws_s3_bucket." + name + "|aws_s3_bucket." + name
+		}
 		mustFind(t, s,
 			gapPlanUnread+" @ infra/d/broken.tfplan:0 () ", gapPlanUnread+" @ infra/e/huge.tfplan:0 () ",
 			"AWS-0086 @ infra/a/prod.tfplan:0 (aws_s3_bucket.saved) "+anchor+"saved",
 			"AWS-0092 @ infra/a/prod.tfplan:0 (aws_s3_bucket.saved) "+anchor+"saved",
-			"AWS-0086 @ infra/b/plan.json:0 (aws_s3_bucket.written) "+anchor+"written",
-			"AWS-0092 @ infra/b/plan.json:0 (aws_s3_bucket.written) "+anchor+"written",
-			"AWS-0086 @ infra/c/shown.tfplan:0 (aws_s3_bucket.shown) "+anchor+"shown",
+			"AWS-0086 @ infra/b/plan.json:0 (aws_s3_bucket.written) "+writtenAt("written"),
+			"AWS-0092 @ infra/b/plan.json:0 (aws_s3_bucket.written) "+writtenAt("written"),
+			"AWS-0086 @ infra/c/shown.tfplan:0 (aws_s3_bucket.shown) "+writtenAt("shown"),
 		)
 		for _, f := range s.res.Findings {
 			if f.Kind == core.KindGap {
@@ -1059,7 +1129,7 @@ func TestPlans(t *testing.T) {
 					continue
 				}
 				// What the run said goes into the finding without the paths of the machine.
-				if strings.Contains(f.Description, `C:\work`) || strings.Contains(f.Description, "plan-002") || !strings.Contains(f.Description, "Trivy 가 이 plan 을 읽다가 실패했어요") {
+				if strings.Contains(f.Description, `C:\work`) || strings.Contains(f.Description, "plan-002") || !strings.Contains(f.Description, "검사하다가 실패했거나") {
 					t.Errorf("%s: %s", name, f.Description)
 				}
 				if name == "it crashes" && !strings.Contains(f.Description, "종료 코드 2") {
@@ -1080,7 +1150,7 @@ func TestPlans(t *testing.T) {
 			t.Errorf("%d scans", len(scans))
 		}
 		for _, f := range s.res.Findings {
-			if f.Location.Path == "infra/a/prod.tfplan" && !strings.Contains(f.Description, "아무 결과도 내지 않았어요") {
+			if f.Location.Path == "infra/a/prod.tfplan" && !strings.Contains(f.Description, "아무 결과도 내지 않았") {
 				t.Errorf("the reason: %s", f.Description)
 			}
 		}
@@ -1095,29 +1165,32 @@ func TestPlans(t *testing.T) {
 	t.Run("a part of a plan that was not examined", func(t *testing.T) {
 		s, _, _ := plansTree(t, "", with(planAnswers(t), map[string]string{
 			"plan-001.log": string(logText(misconfigOn, parsingPlan, planParseError, planParseError, planModuleError)),
-			"plan-003.log": string(logText(misconfigOn, parsingPlan, planCodeError, planCodeError)),
+			"plan-003.log": string(logText(misconfigOn, parsingPlan, addedCode, planCodeError, planCodeError)),
 		}))
 		scans, err := s.plans(ctx, filepath.Join(s.env.WorkDir, "cache"))
-		if err != nil || len(scans) != 3 {
+		if err != nil || len(scans) != 2 {
 			t.Fatalf("%d scans, %v", len(scans), err)
 		}
+		// A part of a saved plan is reported as that part; the code secgate wrote of a plan written as JSON is
+		// sound, so a part of it left out leaves the plan as a whole not examined.
 		mustEqual(t, gapsOf(s), append([]string{
-			gapIaCUnparsed + " infra/a/prod.tfplan", gapIaCUnparsed + " infra/c/shown.tfplan",
+			gapIaCUnparsed + " infra/a/prod.tfplan", gapPlanUnread + " infra/c/shown.tfplan",
 		}, append(unexamined, gapTerraformModule+" infra/a/prod.tfplan")...))
 	})
 
 	t.Run("comments that hide results", func(t *testing.T) {
 		hiding := with(planAnswers(t), map[string]string{
 			"plan-001.log": string(logText(misconfigOn, parsingPlan, ignoredInPlan, ignoredInPlan, ignoredInPlan)),
-			"plan-002.log": string(logText(misconfigOn, parsingPlan, ignoredInPlan)),
+			"plan-002.log": string(logText(misconfigOn, parsingPlan, addedCode, ignoredInPlan)),
 		})
 		s, _, _ := plansTree(t, "", hiding)
 		scans, err := s.plans(ctx, filepath.Join(s.env.WorkDir, "cache"))
-		if err != nil || len(scans) != 3 {
+		if err != nil || len(scans) != 2 {
 			t.Fatalf("%d scans, %v", len(scans), err)
 		}
-		// Reported for each plan; what the plan shows otherwise still counts.
-		mustEqual(t, gapsOf(s), append([]string{gapPlanSuppressed + " infra/a/prod.tfplan", gapPlanSuppressed + " infra/b/plan.json"}, unexamined...))
+		// Reported for the saved plan; what it shows otherwise still counts. The code written of a plan holds
+		// no comment: one in effect there means the run cannot be trusted, and the plan is not examined.
+		mustEqual(t, gapsOf(s), append([]string{gapPlanSuppressed + " infra/a/prod.tfplan", gapPlanUnread + " infra/b/plan.json"}, unexamined...))
 		for _, f := range s.res.Findings {
 			if f.ID == gapPlanSuppressed && (f.Location.Path == "infra/a/prod.tfplan") != strings.Contains(f.Title, "3건") {
 				t.Errorf("how many were hidden in %s: %s", f.Location.Path, f.Title)
@@ -1129,11 +1202,11 @@ func TestPlans(t *testing.T) {
 
 		// Taken at their word when the configuration says so, and said.
 		s, _, _ = plansTree(t, "version: 1\npolicy:\n  suppressions: honor\n", hiding)
-		if scans, err = s.plans(ctx, filepath.Join(s.env.WorkDir, "cache")); err != nil || len(scans) != 3 {
+		if scans, err = s.plans(ctx, filepath.Join(s.env.WorkDir, "cache")); err != nil || len(scans) != 2 {
 			t.Fatalf("%d scans, %v", len(scans), err)
 		}
-		mustEqual(t, gapsOf(s), unexamined)
-		if s.res.Stats["planIgnoreComments"] != 4 || len(s.res.Notes) != 1 || !strings.Contains(s.res.Notes[0], "plan 2개") || !strings.Contains(s.res.Notes[0], "4건") {
+		mustEqual(t, gapsOf(s), append([]string{gapPlanUnread + " infra/b/plan.json"}, unexamined...))
+		if s.res.Stats["planIgnoreComments"] != 3 || len(s.res.Notes) != 1 || !strings.Contains(s.res.Notes[0], "plan 1개") || !strings.Contains(s.res.Notes[0], "3건") {
 			t.Errorf("stats %v, notes %v", s.res.Stats, s.res.Notes)
 		}
 	})
@@ -1164,7 +1237,7 @@ func TestPlans(t *testing.T) {
 		root := t.TempDir()
 		ptest.WriteFile(t, root, "plan.json", writtenPlan("only"))
 		s, dir := fakeScan(t, root, with(canaryAnswers(t), map[string]string{
-			"plan-001.log": string(logText(misconfigOn, parsingPlan)), "plan-001.json": reportJSON(t, planReport(planJSON, nil)...),
+			"plan-001.log": string(logText(misconfigOn, parsingPlan, addedCode)), "plan-001.json": reportJSON(t, planReport(planJSON, nil)...),
 		}))
 		inv, err := takeInventory(ctx, s.env)
 		if err != nil {
@@ -1196,6 +1269,41 @@ func TestPlans(t *testing.T) {
 		}
 		mustEqual(t, gapsOf(s), []string{gapPlanUnread + " broken.tfplan"})
 		if s.res.Stats["plans"] != 1 || s.res.Stats["plansExamined"] != 0 {
+			t.Errorf("stats %v", s.res.Stats)
+		}
+	})
+
+	t.Run("the code of a plan written as JSON", func(t *testing.T) {
+		// Trivy does not say it read the written code to its end.
+		s, _, _ := plansTree(t, "", with(planAnswers(t), map[string]string{"plan-002.log": string(logText(misconfigOn, parsingPlan))}))
+		scans, err := s.plans(ctx, filepath.Join(s.env.WorkDir, "cache"))
+		if err != nil || len(scans) != 2 {
+			t.Fatalf("%d scans, %v", len(scans), err)
+		}
+		mustEqual(t, gapsOf(s), append([]string{gapPlanUnread + " infra/b/plan.json"}, unexamined...))
+
+		// A plan secgate cannot write as code is reported with the reason, and Trivy is not run for it; one that
+		// leaves no resource behind is examined without a run.
+		root := t.TempDir()
+		ptest.WriteFile(t, root, "a/plan.json", `{"format_version":"1.2","terraform_version":"1.9.0","resource_changes":[{"address":"aws_x.a","mode":"other","type":"aws_x","name":"a","change":{"after":{}}}]}`)
+		ptest.WriteFile(t, root, "b/plan.json", `{"format_version":"1.2","terraform_version":"1.9.0","resource_changes":[{"address":"aws_x.b","mode":"managed","type":"aws_x","name":"b","change":{"actions":["delete"],"after":null}}]}`)
+		s, dir := fakeScan(t, root, canaryAnswers(t))
+		if s.inv, err = takeInventory(ctx, s.env); err != nil {
+			t.Fatal(err)
+		}
+		if scans, err = s.plans(ctx, filepath.Join(s.env.WorkDir, "cache")); err != nil || len(scans) != 1 || scans[0].run.planPath != "b/plan.json" {
+			t.Fatalf("%d scans, %v", len(scans), err)
+		}
+		mustEqual(t, gapsOf(s), []string{gapPlanUnread + " a/plan.json"})
+		if calls := callsOf(t, dir); len(calls) != 1 || !strings.HasPrefix(calls[0], "canary-json ") {
+			t.Errorf("calls:\n%s", strings.Join(calls, "\n"))
+		}
+		for _, f := range s.res.Findings {
+			if !strings.Contains(f.Description, "옮겨 적을 수 없었어요") || !strings.Contains(f.Description, "1번째 자원") {
+				t.Errorf("the reason: %s", f.Description)
+			}
+		}
+		if s.res.Stats["plans"] != 2 || s.res.Stats["plansExamined"] != 1 {
 			t.Errorf("stats %v", s.res.Stats)
 		}
 	})

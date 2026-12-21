@@ -1,0 +1,2 @@
+# Data files are pinned by digest: Git must not rewrite their line ends.
+*.json -text

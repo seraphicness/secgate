@@ -44,6 +44,8 @@ const (
 	planFailed
 	// planSilent: Trivy ran and said nothing about it.
 	planSilent
+	// planNotWritten: a plan written as JSON that secgate cannot write as code (planCode); the detail says why.
+	planNotWritten
 )
 
 // planFile is a file of the project that is a Terraform plan, or is named like one.
@@ -63,7 +65,7 @@ const (
 	// (parseSnapshot in pkg/iac/scanners/terraformplan/snapshot of the pinned version).
 	maxPlanEntries = 20000
 	maxPlanCode    = 32 << 20
-	// maxPlanJSON bounds a plan written as JSON: Trivy reads it into memory several times over.
+	// maxPlanJSON bounds a plan written as JSON: it is read into memory as a whole (planCode).
 	maxPlanJSON = 256 << 20
 )
 

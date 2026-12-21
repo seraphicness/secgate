@@ -1,8 +1,6 @@
 package trivy
 
 import (
-	"crypto/md5"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -170,8 +168,6 @@ func TestPlansOfTheTree(t *testing.T) {
 	res := ptest.Run(t, New(), tree(t, files), "version: 1\nexclude: [\"legacy/**\"]\n")
 	show(t, res)
 
-	module := md5.Sum([]byte("module.net"))
-	inner := "aws_s3_bucket.inner_" + hex.EncodeToString(module[:])
 	mustList(t, res, joined(
 		madeFindings("infra/a/prod.tfplan", "aws_s3_bucket.planned"),
 		madeInModule("infra/a/prod.tfplan", "module.net", "aws_s3_bucket.planned_in_module"),
@@ -188,8 +184,8 @@ func TestPlansOfTheTree(t *testing.T) {
 		madeFindings("infra/c/named/tfplan", "aws_s3_bucket.bare"),
 		madeFindings("infra/d/escaped.json", "aws_s3_bucket.escaped"),
 		madeFindings("infra/d/child.json", "aws_s3_bucket.top"),
-		// Trivy writes the resources of a module into the one file of code, under a name made of theirs.
-		madeFindings("infra/d/child.json", inner),
+		// The resource of a module is named by its address in the plan.
+		madeFindings("infra/d/child.json", "module.net.aws_s3_bucket.inner"),
 		madeFindings("infra/e/registry.tfplan", "aws_s3_bucket.at_root"),
 		madeInModule("infra/e/registry.tfplan", "module.vpc", "aws_s3_bucket.in_registry_module"),
 		madeFindings("dev/plan.json", "aws_s3_bucket.in_dev"),
@@ -213,7 +209,7 @@ func TestPlansOfTheTree(t *testing.T) {
 		}
 		saved := strings.HasSuffix(strings.ToLower(f.Location.Path), "tfplan") && f.Location.Path != "infra/c/shown.tfplan"
 		switch {
-		case !saved && f.Evidence != "plan 이 만들려는 자원에서 찾았어요":
+		case !saved && f.Evidence != "plan 이 만들려는 자원 "+f.Location.Resource+" 에서 찾았어요":
 			t.Errorf("%s @ %s: %s", f.ID, f.Location.String(), f.Evidence)
 		case saved && (!strings.HasPrefix(f.Evidence, "plan 에 담긴 코드 ") || !strings.Contains(f.Evidence, "main.tf") || !strings.Contains(f.Evidence, "번째 줄")):
 			t.Errorf("%s @ %s: %s", f.ID, f.Location.String(), f.Evidence)
@@ -251,9 +247,8 @@ func TestPlansThatAreNotExamined(t *testing.T) {
 		"ok/main.tf":     openBucket("own"),
 		"ok/Dockerfile":  plainImage,
 
-		// Trivy gives up, or crashes.
+		// Trivy gives up. secgate does not write the code of a plan that is not what Terraform writes.
 		"bad/manifest.tfplan": string(archiveWith(t, map[string]string{"tfplan": "", "tfconfig/modules.json": "{not a list", "tfconfig/m-/main.tf": openBucket("x")})),
-		"bad/nodot.json":      writtenPlanOf(t, asked("a", "nodot")),
 		"bad/mistyped.json":   `{"format_version":"1.2","terraform_version":"1.9.0","resource_changes":5}`,
 		// Trivy says nothing: it finds no code, or does not take the file for a plan.
 		"bad/empty.tfplan":   string(archiveWith(t, map[string]string{"tfplan": ""})),
@@ -262,8 +257,11 @@ func TestPlansThatAreNotExamined(t *testing.T) {
 		"bad/cut.json":       `{"format_version":"1.2","terraform_version":"1.9.0","resource_changes":[`,
 		"bad/trailing.json":  `{"format_version":"1.2","terraform_version":"1.9.0"} trailing`,
 		"bad/damaged.tfplan": "encrypted, or damaged",
-		// The code Trivy makes of the plan asks for a module from a folder beside.
-		"bad/away.json": writtenPlanOf(t, carrier(leaving)),
+
+		// What made Trivy's own reader crash, or ask for a module from a folder beside, is no code in what
+		// secgate writes: a reference without a dot, and a value that would end the text it is in.
+		"odd/nodot.json": writtenPlanOf(t, asked("a", "nodot")),
+		"odd/away.json":  writtenPlanOf(t, carrier(leaving)),
 
 		// Read in part.
 		"part/broken.tfplan":   savedPlanOf(t, map[string]string{"main.tf": openBucket("fine"), "broken.tf": "resource \"aws_s3_bucket\" {\n"}),
@@ -273,8 +271,8 @@ func TestPlansThatAreNotExamined(t *testing.T) {
 		}),
 		"part/fetch.tfplan": savedPlanOf(t, map[string]string{"main.tf": fmt.Sprintf("module \"fetched\" {\n  source = %q\n}\n", canaryAddress) + openBucket("at_root")}),
 
-		// Results hidden by a comment: in the code of a saved plan, and in what a value of a plan written as
-		// JSON goes on as.
+		// Results hidden by a comment in the code of a saved plan; a value of a plan written as JSON that would
+		// be such a comment stays a value.
 		"hushed/prod.tfplan": savedPlanOf(t, map[string]string{"main.tf": "#trivy:ignore:*\n" + openBucket("hushed") + "\n" + openBucket("loud")}),
 		"hushed/plan.json":   writtenPlanOf(t, carrier(hushing)),
 	}
@@ -291,8 +289,12 @@ func TestPlansThatAreNotExamined(t *testing.T) {
 		madeFindings("ok/plan.json", "aws_s3_bucket.fine_too"),
 		bucketFindings("ok/main.tf", 1, "aws_s3_bucket.own"),
 		imageFindings("ok/Dockerfile"),
-		unread("bad/manifest.tfplan", "bad/nodot.json", "bad/mistyped.json", "bad/empty.tfplan", "bad/nocode.tfplan", "bad/overflow.json",
-			"bad/cut.json", "bad/trailing.json", "bad/damaged.tfplan", "bad/away.json"),
+		unread("bad/manifest.tfplan", "bad/mistyped.json", "bad/empty.tfplan", "bad/nocode.tfplan", "bad/overflow.json",
+			"bad/cut.json", "bad/trailing.json", "bad/damaged.tfplan"),
+		closedFindings("odd/nodot.json", "aws_s3_bucket.a"),
+		// The bucket's name is the value with the dots of a path in it.
+		closedFindings("odd/away.json", "aws_s3_bucket.carrier"),
+		[]string{"iac.misconfig AWS-0320 @ odd/away.json (aws_s3_bucket.carrier)"},
 		madeFindings("part/broken.tfplan", "aws_s3_bucket.fine"),
 		[]string{"iac.misconfig " + gapIaCUnparsed + " @ part/broken.tfplan"},
 		madeFindings("part/nomodule.tfplan", "aws_s3_bucket.at_root"),
@@ -309,10 +311,9 @@ func TestPlansThatAreNotExamined(t *testing.T) {
 
 	res := ptest.Run(t, New(), root, "")
 	show(t, res)
-	mustList(t, res, joined(want, hushed,
-		[]string{"iac.misconfig " + gapPlanSuppressed + " @ hushed/prod.tfplan", "iac.misconfig " + gapPlanSuppressed + " @ hushed/plan.json"})...)
-	// The plans whose run counts: the two that are in order, and those read in part or with results hidden.
-	mustCount(t, res, "plans", 18, "plansExamined", 8, "planIgnoreComments", "<nil>", "terraformLeftOut", "<nil>")
+	mustList(t, res, joined(want, hushed, []string{"iac.misconfig " + gapPlanSuppressed + " @ hushed/prod.tfplan"})...)
+	// The plans whose run counts: those in order, those read in part or with results hidden, and the odd ones.
+	mustCount(t, res, "plans", 18, "plansExamined", 10, "planIgnoreComments", "<nil>", "terraformLeftOut", "<nil>")
 	// What the run that failed had to say goes into the finding without the folders of the machine — the tree,
 	// the folder a plan is examined in — and nothing the plan holds goes into it at all. (A result is looked
 	// through as JSON, in which a backslash is written twice.)
@@ -327,33 +328,29 @@ func TestPlansThatAreNotExamined(t *testing.T) {
 		}
 	}
 	for plan, says := range map[string]string{
-		"bad/manifest.tfplan": "Trivy 가 이 plan 을 읽다가 실패했어요",
-		"bad/nodot.json":      "종료 코드 2",
-		"bad/mistyped.json":   "Trivy 가 이 plan 을 읽다가 실패했어요",
-		"bad/empty.tfplan":    "아무 결과도 내지 않았어요",
-		"bad/nocode.tfplan":   "아무 결과도 내지 않았어요",
-		"bad/overflow.json":   "아무 결과도 내지 않았어요",
-		"bad/cut.json":        "아무 결과도 내지 않았어요",
-		"bad/trailing.json":   "아무 결과도 내지 않았어요",
-		"bad/away.json":       "Terraform 이 적은 plan 에서는 나올 수 없는",
+		"bad/manifest.tfplan": "검사하다가 실패했거나",
+		"bad/mistyped.json":   "자원 목록(resource_changes)이 목록이 아니에요",
+		"bad/empty.tfplan":    "아무 결과도 내지 않았",
+		"bad/nocode.tfplan":   "아무 결과도 내지 않았",
+		"bad/overflow.json":   "항목(resource_changes, planned_values, configuration)이 하나도 없어요",
+		"bad/cut.json":        "JSON 으로 읽을 수 없어요",
+		"bad/trailing.json":   "JSON 으로 읽을 수 없어요",
 	} {
 		if f := ptest.MustFind(t, res, gapPlanUnread, plan); !strings.Contains(f.Description, says) {
 			t.Errorf("%s: the reason does not say %q: %s", plan, says, f.Description)
 		}
 	}
-	for _, plan := range []string{"hushed/prod.tfplan", "hushed/plan.json"} {
-		// Nine checks fail for an open bucket, and the comment hid each of them.
-		if f := ptest.MustFind(t, res, gapPlanSuppressed, plan); !strings.Contains(f.Title, "9건") {
-			t.Errorf("%s: %s", plan, f.Title)
-		}
+	// Nine checks fail for an open bucket, and the comment hid each of them.
+	if f := ptest.MustFind(t, res, gapPlanSuppressed, "hushed/prod.tfplan"); !strings.Contains(f.Title, "9건") {
+		t.Errorf("hushed/prod.tfplan: %s", f.Title)
 	}
 
 	// With the comments taken at their word, what they hid is not reported, and that is said.
 	honored := ptest.Run(t, New(), root, "version: 1\npolicy:\n  suppressions: honor\n")
 	show(t, honored)
 	mustList(t, honored, joined(want, hushed)...)
-	mustCount(t, honored, "plans", 18, "plansExamined", 8, "planIgnoreComments", 18)
-	mustNote(t, honored, "Terraform plan 2개 안의 \"trivy:ignore\"·\"tfsec:ignore\" 주석이 숨긴 결과 18건을 인정했어요 (policy.suppressions: honor). 그 결과는 나오지 않아요.")
+	mustCount(t, honored, "plans", 18, "plansExamined", 10, "planIgnoreComments", 9)
+	mustNote(t, honored, "Terraform plan 1개 안의 \"trivy:ignore\"·\"tfsec:ignore\" 주석이 숨긴 결과 9건을 인정했어요 (policy.suppressions: honor). 그 결과는 나오지 않아요.")
 }
 
 // The code of a plan sees the files of the plan and nothing else: not the files beside the plan in the tree,
@@ -393,9 +390,10 @@ func TestPlansSeeNothingOfTheDisk(t *testing.T) {
 		want = append(want, closedFindings("infra/plan.json", "aws_s3_bucket."+name)...)
 	}
 	want = append(want, closedFindings("infra/prod.tfplan", "aws_s3_bucket.itself_as_examined")...)
-	// The one file there is: the code itself.
+	// The one file there is for a saved plan: the code itself. What a setting of a plan written as JSON refers
+	// to is never code in what secgate writes, so nothing is asked there at all.
 	want = append(want, madeFindings("infra/prod.tfplan", "aws_s3_bucket.in_the_plan")...)
-	want = append(want, madeFindings("infra/plan.json", "aws_s3_bucket.in_the_plan")...)
+	want = append(want, closedFindings("infra/plan.json", "aws_s3_bucket.in_the_plan")...)
 	mustList(t, res, want...)
 	mustCount(t, res, "plans", 2, "plansExamined", 2)
 }

@@ -96,6 +96,9 @@ type trivyRun struct {
 	// then the plan's path in the tree: whatever the run names stands for that file.
 	plan     planKind
 	planPath string
+	// code is, in the run over a plan written as JSON, the code secgate wrote of it: which lines stand for
+	// which resource of the plan.
+	code *writtenCode
 }
 
 // trivyOutput is what a run left behind.
@@ -108,6 +111,9 @@ type trivyOutput struct {
 	// run without Terraform (withoutTerraform).
 	outside bool
 	module  string
+	// added holds the files Trivy's Terraform parser says it parsed to their end (logAddedFile), by their path
+	// relative to the scanned folder.
+	added map[string]bool
 }
 
 // withholdTerraform drops everything a report says about Terraform code.
@@ -140,9 +146,13 @@ const (
 const (
 	logResolvedLocally = "Module resolved locally"
 	logParsingFolder   = "Parsing FS"
+	// logAddedFile is the debug line of Trivy's Terraform parser for a file it parsed without an error and took
+	// into the module (parser.go, after ParseHCL). For the code secgate writes of a plan, it is the proof that
+	// Trivy read that code to its end.
+	logAddedFile = "Added file"
 )
 
-var keepLog = trivyx.LogFilter(logResolvedLocally, logParsingFolder)
+var keepLog = trivyx.LogFilter(logResolvedLocally, logParsingFolder, logAddedFile)
 
 // trivy runs one scan and reads its report. Every way in which the run may not have been what was asked for is
 // an error; what the log says was left out of the scan is recorded as findings (judge).
@@ -176,9 +186,9 @@ func (s *scan) trivy(ctx context.Context, r trivyRun) (*trivyOutput, error) {
 // (staysInside). And the name of the first module it happened for, which Trivy logged before it read.
 func (s *scan) withoutTerraform(ctx context.Context, r trivyRun, module string) (*trivyOutput, []trivyx.LogLine, error) {
 	if r.plan != 0 {
-		// Only the run over a plan written as JSON gets here (read). The code Trivy writes for such a plan is
-		// made of resources: a module in it is what a value of the plan went on as.
-		return nil, nil, fmt.Errorf("Trivy 실행(%s): 이 plan 으로 Trivy 가 만든 코드가 Terraform 모듈을 plan 밖의 폴더에서 찾았어요. Terraform 이 적은 plan 에서는 나올 수 없는 내용이라, 이 plan 의 결과는 쓰지 않아요", r.name)
+		// Only the run over a plan written as JSON gets here (read). The code secgate writes of such a plan is
+		// made of resources and holds no module.
+		return nil, nil, fmt.Errorf("Trivy 실행(%s): secgate 가 이 plan 을 옮겨 적은 코드에는 모듈이 없는데, Trivy 가 Terraform 모듈을 plan 밖의 폴더에서 찾았어요. 예상과 다르게 동작했으니 이 plan 의 결과는 쓰지 않아요", r.name)
 	}
 	if len(r.plain) == 0 {
 		return nil, nil, fmt.Errorf("Trivy 실행(%s): Trivy 가 검사 대상 밖의 폴더를 Terraform 모듈로 읽었어요. 이 검사에서는 있을 수 없는 일이라 결과를 쓸 수 없어요", r.name)
@@ -381,6 +391,12 @@ func (s *scan) read(r trivyRun, log []byte, report string) (*trivyOutput, []triv
 		case line.Level == trivyx.LevelFatal:
 			return nil, nil, fmt.Errorf("Trivy 가 치명적 오류를 남겼어요: %s", s.env.Tools.Tail([]byte(line.Text), 1))
 		case line.Level == trivyx.LevelDebug:
+			if line.Source == "terraform parser" && line.Text == logAddedFile {
+				if result.added == nil {
+					result.added = make(map[string]bool)
+				}
+				result.added[line.Attrs["file_path"]] = true
+			}
 			// The code of a saved plan lies in memory, at the paths the plan gives for it: a module of a plan
 			// made in a folder below the top of its project is "outside" by its path, and nothing of the
 			// machine is read for it (planCanary). A plan written as JSON has no modules: there the line
@@ -741,13 +757,13 @@ func (s *scan) judge(r trivyRun, lines []trivyx.LogLine, report *trivyx.Report) 
 			rule = logRule{verdict: logTreeGap, gap: gapScannerWarning,
 				what: "Trivy 가 경고를 남겼는데 secgate 는 이 경고가 무엇을 건너뛰었다는 뜻인지 몰라요. 모르는 경고를 \"전부 검사했다\"로 볼 수는 없어요."}
 		}
-		if r.plan != 0 && !r.planted && (rule.verdict == logFileGap || rule.verdict == logTreeGap || rule.verdict == logModuleGap) {
+		if r.plan == planSnapshot && !r.planted && (rule.verdict == logFileGap || rule.verdict == logTreeGap || rule.verdict == logModuleGap) {
 			// The paths in such a line are those of the code Trivy made of the plan, and name nothing of the
 			// tree. Whatever they are, the part that was not examined is a part of the plan.
 			ofPlan = append(ofPlan, planPartGap(r.planPath, rule))
 			continue
 		}
-		if rule.verdict == logFileGap && rule.gap == gapIaCUnparsed && !r.planted {
+		if rule.verdict == logFileGap && rule.gap == gapIaCUnparsed && !r.planted && r.plan == 0 {
 			// Trivy said something about the file: it is accounted for, whatever comes of it (see unreported).
 			if rel, ok := treePath(r.sub, line.Attrs["file_path"]); ok {
 				s.spoken[rel] = true
@@ -762,8 +778,9 @@ func (s *scan) judge(r trivyRun, lines []trivyx.LogLine, report *trivyx.Report) 
 			}
 			rule.verdict = logTreeGap
 		}
-		if r.planted && rule.verdict != logFine && rule.verdict != logNoted {
-			// The planted files are known to be sound: a gap there means Trivy does not work as expected.
+		if (r.planted || r.plan == planJSON) && rule.verdict != logFine && rule.verdict != logNoted {
+			// The planted files are known to be sound: a gap there means Trivy does not work as expected. So is
+			// the code secgate writes of a plan: a part of it left out leaves the plan as a whole not examined.
 			fail(line)
 			continue
 		}

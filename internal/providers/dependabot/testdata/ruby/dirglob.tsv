@@ -1,0 +1,258 @@
+#tree	.hidden/ .hidden/in/ a/ a/.dot/ a/b/ a/b/c/ lib-x/ lib-y/ lib-y/z/ libs/ libs/one/ libs/two/ libs/two/deep/
+*	. .hidden a lib-x lib-y libs
+**	. .hidden a lib-x lib-y libs
+**/*	. .hidden .hidden/in a a/.dot a/b a/b/c lib-x lib-y lib-y/z libs libs/one libs/two libs/two/deep
+**/	.hidden/ .hidden/in/ a/ a/.dot/ a/b/ a/b/c/ lib-x/ lib-y/ lib-y/z/ libs/ libs/one/ libs/two/ libs/two/deep/
+lib-*	lib-x lib-y
+libs/*	libs/. libs/one libs/two
+libs/**	libs/. libs/one libs/two
+libs/**/*	libs/. libs/one libs/two libs/two/deep
+a/*/c	a/b/c
+a/**/c	a/b/c
+**/c	a/b/c
+.	.
+./a	./a
+a/	a/
+a/.	a/.
+*/	./ .hidden/ a/ lib-x/ lib-y/ libs/
+?	. a
+a/?	a/. a/b
+{a,libs}/*	a/. a/.dot a/b libs/. libs/one libs/two
+[al]*	a lib-x lib-y libs
+./**/*	./. ./.hidden ./.hidden/in ./a ./a/.dot ./a/b ./a/b/c ./lib-x ./lib-y ./lib-y/z ./libs ./libs/one ./libs/two ./libs/two/deep
+a//b	a//b
+lib-*/	lib-x/ lib-y/
+**/*/	./ .hidden/ .hidden/in/ a/ a/.dot/ a/b/ a/b/c/ lib-x/ lib-y/ lib-y/z/ libs/ libs/one/ libs/two/ libs/two/deep/
+a/**	a/. a/.dot a/b
+**/b/**	a/b/c
+a/b	a/b
+nope/*	
+*/*	./.hidden ./a ./lib-x ./lib-y ./libs .hidden/in a/.dot a/b lib-y/z libs/one libs/two
+.*	. .hidden
+**/.*	. .hidden a/.dot
+a/**/*	a/. a/.dot a/b a/b/c
+libs/t*	libs/two
+**/deep	libs/two/deep
+lib-?	lib-x lib-y
+a/**/	a/ a/.dot/ a/b/ a/b/c/
+**/b/	a/b/
+*/b	a/b
+**/*/c	a/b/c
+a*/**	a/.dot a/b
+.hidden/*	.hidden/. .hidden/in
+**/in	.hidden/in
+l*/**/*	lib-y/z libs/one libs/two libs/two/deep
+**/**	. .hidden .hidden/in a a/.dot a/b a/b/c lib-x lib-y lib-y/z libs libs/one libs/two libs/two/deep
+**/**/*	. .hidden .hidden/in a a/.dot a/b a/b/c lib-x lib-y lib-y/z libs libs/one libs/two libs/two/deep
+*/**/*	./.hidden ./.hidden/in ./a ./a/.dot ./a/b ./a/b/c ./lib-x ./lib-y ./lib-y/z ./libs ./libs/one ./libs/two ./libs/two/deep .hidden/in a/.dot a/b a/b/c lib-y/z libs/one libs/two libs/two/deep
+a/**/**/c	a/b/c
+two/l*/**	
+*/a/	./a/
+two	
+c/c	
+two/a/	
+lib-*/two/libs	
+b/one/two	
+libs/.hidden/*	
+l*/in/one	
+libs/b/	
+two/in/libs	
+*e/c/?	
+b/	
+libs/?/	libs/./
+one/b	
+two/one	
+in	
+*/one	libs/one
+b/**/b	
+deep/one/?	
+libs/deep/libs/	
+libs	libs
+l*/in/?	
+a	a
+lib-*/two	
+one/deep	
+.*/lib-*	./lib-x ./lib-y
+lib-*/two/in	
+two/*e/.*	
+l*/libs/deep	
+*e/libs/libs	
+libs/deep	
+?/*e	
+c	
+b/in/.hidden/	
+c/one	
+*/two/*e	
+c/two	
+lib-*/in/in/	
+**/one	libs/one
+?/lib-*/libs	
+b/l*	
+lib-*/in	
+libs/.hidden/**	
+.hidden/lib-*	
+l*/lib-*	
+deep	
+in/?	
+lib-*/deep	
+two/.*	
+.hidden	.hidden
+libs/.hidden/*/	
+*/deep	
+*/*e/**	
+libs/*/**	libs/./one libs/./two libs/two/deep
+two/c	
+*e/.hidden/.hidden	
+a/two	
+*e	
+in/.hidden	
+libs/c	
+**/b	a/b
+c/**/?	
+libs/	libs/
+lib-*/c/two	
+**/?	. a a/b a/b/c lib-y/z
+.hidden/c	
+a/c/	
+libs/b	
+one/l*/deep/	
+.*/.hidden/*	./.hidden/in
+c/*e/.*	
+libs/in/lib-*/	
+l*	lib-x lib-y libs
+*/libs/c	
+a/in/*/	
+one/l*	
+in/in/	
+two/.*/a	
+?/	./ a/
+libs/lib-*/deep	
+*/*e	libs/one
+b/deep/c	
+one	
+**/lib-*/in	
+libs/.*/.hidden	
+deep/b	
+libs/two/one	
+.hidden/l*	
+two/*	
+.hidden/*/b	
+c/.hidden	
+a/deep	
+b/two	
+.*/l*/lib-*	
+.*/libs/two/	./libs/two/
+two/lib-*/one	
+deep/two/in	
+*e/l*/c	
+a/?/libs	
+one/**	
+in/c/	
+.hidden/deep/two	
+**/lib-*	lib-x lib-y
+*e/in/one/	
+*e/deep/in	
+a/.*/a	
+l*/lib-*/	
+deep/.hidden/*e	
+libs/libs/b	
+c/?/in	
+lib-*/*e/.hidden	
+.hidden/**/**	.hidden/. .hidden/in
+**/two/in	
+*e/libs	
+l*/.*/?	
+.*/?	./a
+*e/l*	
+.*/libs/	./libs/
+.*/two/lib-*	
+*e/c	
+b/deep/.*	
+deep/lib-*/l*	
+b/in/	
+two/libs	
+l*/c	
+b/b	
+one/b/*e	
+two/	
+*e/a/one	
+b	
+one/*	
+*e/lib-*/b/	
+in/one/	
+*e/in	
+two/.*/b/	
+lib-*/.hidden	
+b/deep/*e/	
+two/**	
+a/*	a/. a/.dot a/b
+c/.*	
+a/*e/libs	
+c/libs/two	
+lib-*/**/one	
+one/a	
+?/b/	a/b/
+two/lib-*/.*	
+c/deep/in	
+lib-*/c	
+one/	
+one/libs	
+b/b/?	
+*e/b	
+*/deep/a	
+deep/b/.hidden	
+*e/.*	
+?/l*/c	
+libs/b/.*	
+libs/one/lib-*	
+**/l*	lib-x lib-y libs
+*/?	./a a/b lib-y/z
+libs/b/c	
+b/**/a	
+two/c/	
+two/in/l*	
+one/c/l*	
+.*/*e/libs	
+l*/c/l*	
+one/.hidden	
+.hidden/in	.hidden/in
+*e/?	
+libs/lib-*	
+b/in	
+l*/deep	
+?/c	
+deep/*e/libs	
+two/deep/libs/	
+?/*	./.hidden ./a ./lib-x ./lib-y ./libs a/.dot a/b
+b/*	
+*/libs/*/	./libs/one/ ./libs/two/
+**/*e	libs/one
+libs/?	libs/.
+.hidden/b/	
+lib-*/c/*e	
+.*/**	./.hidden ./a ./lib-x ./lib-y ./libs .hidden/in
+lib-*/b/	
+b/one/in	
+.*/	./ .hidden/
+**/l*/?	lib-y/z
+?/*/two	./libs/two
+one/two/deep	
+?/in/deep	
+c/lib-*/libs	
+deep/*	
+lib-*/a	
+.*/c/.*/	
+l*/two/	libs/two/
+?/a	./a
+lib-*/libs	
+in/two	
+.hidden/one	
+two/c/two	
+?/*e/b	
+*/in/.hidden	
+.*/two/*	
+a/*e/in	
+c/deep/l*	
+l*/*e/l*	
+two/libs/l*	
+c/deep/two/	

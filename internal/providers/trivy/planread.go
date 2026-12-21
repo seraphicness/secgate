@@ -190,8 +190,9 @@ func (p *planWriter) change(element []byte, n int) (unfit string) {
 	return ""
 }
 
-// withinBounds reports whether a JSON value — raw, which is well formed — holds no more values than
-// maxPlanValues and nests no deeper than maxPlanDepth.
+// withinBounds reports whether a JSON value — raw, which is well formed — holds no more than maxPlanValues
+// values and nests no deeper than maxPlanDepth. Each object and list counts once, and so does each member or
+// element after the first in it: a value of n scalars in one list counts n.
 func withinBounds(raw []byte) bool {
 	values, depth := 0, 0
 	for i := 0; i < len(raw); i++ {

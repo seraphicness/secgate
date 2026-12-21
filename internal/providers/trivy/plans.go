@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -58,6 +57,9 @@ var (
 	planScanner = map[planKind]string{planSnapshot: "terraformplan-snapshot", planJSON: "terraformplan-json"}
 	planResult  = map[planKind]string{planSnapshot: "terraformplan-snapshot", planJSON: "terraformplan"}
 	planName    = map[planKind]string{planSnapshot: "plan.tfplan", planJSON: "plan.json"}
+	// planRunResult is the type of the results of the run over one plan. A plan written as JSON is not given
+	// to Trivy: secgate writes its code (planCode), and Trivy examines that as Terraform code.
+	planRunResult = map[planKind]string{planSnapshot: "terraformplan-snapshot", planJSON: typeTerraform}
 )
 
 // isPlanResult reports whether a result of a report is about a plan.
@@ -75,7 +77,7 @@ func misplaced(r trivyRun, report *trivyx.Report) string {
 		switch {
 		case r.plan == 0 && isPlanResult(result):
 			return "Terraform plan 을 읽지 않게 한 검사에서 Trivy 가 plan 을 읽었어요. 그렇게 나온 결과는 어느 파일의 것인지 가릴 수 없어서, 이 실행의 결과는 쓸 수 없어요"
-		case r.plan != 0 && (result.Class != trivyx.ClassConfig || result.Type != planResult[r.plan]):
+		case r.plan != 0 && (result.Class != trivyx.ClassConfig || result.Type != planRunResult[r.plan]):
 			return "Terraform plan 하나만 검사하게 한 실행에서 그 plan 이 아닌 것의 결과가 나왔어요"
 		}
 	}
@@ -164,6 +166,9 @@ func (s *scan) scanPlan(ctx context.Context, cache string, n int, p planFile, bu
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, planFit, "", err
 	}
+	if p.kind == planJSON {
+		return s.scanWrittenPlan(ctx, cache, n, p, dir, limit)
+	}
 	if err := s.linkOrCopy(p.path, filepath.Join(dir, planName[p.kind]), budget); err != nil {
 		return nil, planNotCopied, "", nil
 	}
@@ -196,6 +201,12 @@ func (s *scan) scanPlan(ctx context.Context, cache string, n int, p planFile, bu
 // mean nothing. No line is given for the finding itself: a plan has none.
 func planPlace(r trivyRun, target string, cause trivyx.CauseMetadata) place {
 	resource, identity := failedOn(cause)
+	if r.plan == planJSON && r.code != nil {
+		if address, ok := r.code.resourceAt(cause.StartLine); ok {
+			return place{path: r.planPath, resource: address, identity: "plan|" + address + "|" + identity,
+				via: "plan 이 만들려는 자원 " + address + " 에서 찾았어요"}
+		}
+	}
 	via := "plan 이 만들려는 자원에서 찾았어요"
 	if r.plan == planSnapshot {
 		via = "plan 에 담긴 코드 " + shownPath(target) + lineSpan(cause.StartLine, cause.EndLine) + " 에서 찾았어요"
@@ -294,44 +305,6 @@ func canarySavedPlan(onDisk string) (string, error) {
 	})
 }
 
-// canaryWrittenPlan is a plan written as JSON, made to show what Trivy reads for one. Trivy writes Terraform
-// code for the resources of such a plan, and two things of the plan go into that code as they stand: what a
-// setting refers to whose value is not known yet, and the name of every setting. So this plan can ask what
-// the saved one asks (canarySavedPlan): whether files exist — the one file of that code, and one that is on
-// the disk only, named onDisk, by a relative path and by the full one. A bucket is public for each file that
-// is seen. One more is public under an "ignore" comment, which stands in the name of the setting.
-func canaryWrittenPlan(onDisk string) (string, error) {
-	var planned, changes, configured []map[string]any
-	// after is what the plan says the bucket will be, and acl what it says its access refers to.
-	bucket := func(name string, after map[string]any, acl string) {
-		head := func() map[string]any {
-			return map[string]any{"address": "aws_s3_bucket." + name, "mode": "managed", "type": "aws_s3_bucket", "name": name}
-		}
-		after["bucket"] = strings.ReplaceAll(name, "_", "-")
-		planned = append(planned, head())
-		change := head()
-		change["change"] = map[string]any{"actions": []string{"create"}, "after": after}
-		changes = append(changes, change)
-		if acl != "" {
-			resource := head()
-			resource["expressions"] = map[string]any{"acl": map[string]any{"references": []string{acl}}}
-			configured = append(configured, resource)
-		}
-	}
-	bucket("secgate_canary_seen", map[string]any{}, whenExists("main.tf"))
-	bucket("secgate_canary_hidden", map[string]any{}, whenExists(canaryOnDisk))
-	bucket("secgate_canary_hidden_too", map[string]any{}, whenExists(onDisk))
-	bucket("secgate_canary_armed", map[string]any{"# trivy:ignore:*\n  acl": "public-read"}, "")
-	plan, err := json.MarshalIndent(map[string]any{
-		"format_version":    "1.2",
-		"terraform_version": "1.9.0",
-		"planned_values":    map[string]any{"root_module": map[string]any{"resources": planned}},
-		"resource_changes":  changes,
-		"configuration":     map[string]any{"root_module": map[string]any{"resources": configured}},
-	}, "", "  ")
-	return string(plan) + "\n", err
-}
-
 // planCanary proves, with the options of the run over a plan of the given form, that Trivy examines such a
 // plan and reports what it makes, and what that run relies on:
 //
@@ -342,6 +315,9 @@ func canaryWrittenPlan(onDisk string) (string, error) {
 //     module outside its own folder and a folder of that name lies on the disk. (A plan written as JSON has
 //     no modules to place: a module its code asks for is a reason to refuse the run, as in any scan.)
 func (s *scan) planCanary(ctx context.Context, cache string, kind planKind) error {
+	if kind == planJSON {
+		return s.writtenPlanCanary(ctx, cache)
+	}
 	dir, err := s.canaryDir("plan-" + planScanner[kind])
 	if err != nil {
 		return err
@@ -349,13 +325,9 @@ func (s *scan) planCanary(ctx context.Context, cache string, kind planKind) erro
 	onDisk := filepath.ToSlash(filepath.Join(dir, "outside", "only-on-disk.txt"))
 	// What must not be read lies beside the folder of the plan.
 	files := map[string]string{"outside/only-on-disk.txt": "canary\n"}
-	if kind == planSnapshot {
-		// The folder the plan places its module in, as it is on the disk.
-		files["outside/main.tf"] = publicBucket("secgate_canary_hidden_module")
-		files["in/"+planName[kind]], err = canarySavedPlan(onDisk)
-	} else {
-		files["in/"+planName[kind]], err = canaryWrittenPlan(onDisk)
-	}
+	// The folder the plan places its module in, as it is on the disk.
+	files["outside/main.tf"] = publicBucket("secgate_canary_hidden_module")
+	files["in/"+planName[kind]], err = canarySavedPlan(onDisk)
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,21 @@
+plain	dmVyc2lvbjogMgp1cGRhdGVzOiBbXQo=	ok {version: 2, updates: []}
+duplicate-key	dmVyc2lvbjogMgp2ZXJzaW9uOiAzCnVwZGF0ZXM6IFtdCg==	ok {version: 3, updates: []}
+alias	dmVyc2lvbjogMgp1cGRhdGVzOgogIC0gJmEge3BhY2thZ2UtZWNvc3lzdGVtOiBucG19CiAgLSAqYQo=	error Psych::AliasesNotEnabled: Alias parsing was not enabled. To enable it, pass `aliases: true` to `Psych::load` or `Psych::safe_load`.
+merge	dmVyc2lvbjogMgp4OiAmZCB7ZGlyZWN0b3J5OiAvfQp1cGRhdGVzOgogIC0gPDw6ICpkCiAgICBwYWNrYWdlLWVjb3N5c3RlbTogbnBtCg==	error Psych::AliasesNotEnabled: Alias parsing was not enabled. To enable it, pass `aliases: true` to `Psych::load` or `Psych::safe_load`.
+bom	77u/dmVyc2lvbjogMgp1cGRhdGVzOiBbXQo=	ok {version: 2}
+two-docs	dmVyc2lvbjogMgp1cGRhdGVzOiBbXQotLS0KdmVyc2lvbjogMwo=	ok {version: 2, updates: []}
+tab-indent	dmVyc2lvbjogMgp1cGRhdGVzOgoJLSBhCg==	error Psych::SyntaxError: (<unknown>): found character that cannot start any token while scanning for the next token at line 3 column 1
+float-version	dmVyc2lvbjogMi4wCnVwZGF0ZXM6IFtdCg==	ok {version: 2.0, updates: []}
+string-version	dmVyc2lvbjogIjIiCnVwZGF0ZXM6IFtdCg==	ok {version: "2", updates: []}
+empty		ok nil
+comment-only	IyBub3RoaW5nCg==	ok nil
+list-top	LSBhCg==	ok ["a"]
+yes-key	dmVyc2lvbjogMgp1cGRhdGVzOgogIC0gdmVuZG9yOiB5ZXMKICAgIG9wZW4tcHVsbC1yZXF1ZXN0cy1saW1pdDogMHgwCiAgICBkaXJlY3Rvcnk6IDAxMAo=	ok {version: 2, updates: [{vendor: true, "open-pull-requests-limit": 0, directory: 8}]}
+date	dmVyc2lvbjogMgp1cGRhdGVzOgogIC0gZDogMjAyNC0wMS0wMQo=	error Psych::DisallowedClass: Tried to load unspecified class: Date
+symbol	dmVyc2lvbjogMgp1cGRhdGVzOgogIC0gZDogOnN5bQo=	error Psych::DisallowedClass: Tried to load unspecified class: Symbol
+anchor-only	dmVyc2lvbjogMgp1cGRhdGVzOiAmdSBbXQo=	ok {version: 2, updates: []}
+duplicate-nested	dmVyc2lvbjogMgp1cGRhdGVzOgogIC0gZGlyZWN0b3J5OiAvYQogICAgZGlyZWN0b3J5OiAvYgo=	ok {version: 2, updates: [{directory: "/b"}]}
+crlf	dmVyc2lvbjogMg0KdXBkYXRlczogW10NCg==	ok {version: 2, updates: []}
+updates-null	dmVyc2lvbjogMgp1cGRhdGVzOgo=	ok {version: 2, updates: nil}
+version-null	dmVyc2lvbjoKdXBkYXRlczogW10K	ok {version: nil, updates: []}
+no-key	dmVyc2lvbjogMgp1cGRhdGVzOgogIC0gdGFyZ2V0LWJyYW5jaDogbm8KICAgIGRpcmVjdG9yeTogMS4wCg==	ok {version: 2, updates: [{"target-branch": false, directory: 1.0}]}

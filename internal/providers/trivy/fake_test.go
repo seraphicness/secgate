@@ -28,7 +28,8 @@ func TestMain(m *testing.M) {
 
 // fakeTrivy answers a call the way the files in dir say: "full" for a scan with the scanner for Terraform (or
 // with none named), "plain" for one without. The run over one plan is answered by the name of the folder the
-// plan was put in ("plan-001"), and the run over a planted plan by its form ("canary-snapshot", "canary-json").
+// plan or its written code was put in ("plan-001"), and the run over a planted plan by its form
+// ("canary-snapshot", "canary-json").
 // <answer>.log goes to the error output, <answer>.json becomes the report, <answer>.exit is the exit code, and
 // <answer>.sleep says how many milliseconds pass first. Every call is noted in calls.txt.
 func fakeTrivy(dir string, args []string) int {
@@ -42,11 +43,18 @@ func fakeTrivy(dir string, args []string) int {
 		}
 	}
 	answer := "plain"
+	target := args[len(args)-1]
+	base, parent := filepath.Base(target), filepath.Base(filepath.Dir(target))
 	switch form, ofPlan := strings.CutPrefix(scanners, "terraformplan-"); {
-	case ofPlan && filepath.Base(args[len(args)-1]) == "in":
+	case ofPlan && base == "in":
 		answer = "canary-" + form
 	case ofPlan:
-		answer = "plan-" + filepath.Base(args[len(args)-1])
+		answer = "plan-" + base
+	case scanners == typeTerraform && parent == "plans":
+		// The code secgate wrote of a plan written as JSON.
+		answer = "plan-" + base
+	case scanners == typeTerraform && base == "in" && parent == "plan-"+planScanner[planJSON]:
+		answer = "canary-json"
 	case strings.Contains(scanners, "terraform"):
 		answer = "full"
 	}

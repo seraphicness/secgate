@@ -299,24 +299,29 @@ func TestKnownGaps(t *testing.T) {
 	// Terraform, and reported so.
 	t.Run("left open: taken for outside", func(t *testing.T) {
 		files := map[string]string{
-			// The modules a saved plan holds above its own root: a plan made in "envs/prod" that uses
-			// "../../modules/net". They are in the archive, and are taken from there.
+			// Not taken for outside (any more): the modules a saved plan holds above its own root — a plan
+			// made in "envs/prod" that uses "../../modules/net". They are in the archive, are taken from
+			// there, and are examined.
 			"plans/prod.tfplan": savedPlan(t, "../../modules/net"),
 			// A module that a folder scanned by itself takes from beside it, two levels down.
 			"dev/proc/main.tf":   "module \"plain\" {\n  source = \"../../mods/plain\"\n}\n",
 			"mods/plain/main.tf": openBucket("in_module"),
 		}
-		want := []string{"iac.misconfig gap.terraform-outside @ ", "iac.misconfig gap.terraform-outside @ dev/proc"}
+		gaps := []string{"iac.misconfig gap.terraform-outside @ dev/proc"}
 		if runtime.GOOS == "windows" {
 			// A module named with a backslash. (Only where a backslash parts the folders of a path: what
 			// such a source means elsewhere is not pinned.)
 			files["sys/main.tf"] = "module \"plain\" {\n  source = \"..\\\\mods\\\\plain\"\n}\n"
-			want = append(want, "iac.misconfig gap.terraform-outside @ sys")
+			gaps = append(gaps, "iac.misconfig gap.terraform-outside @ sys")
 		}
 		res := ptest.Run(t, New(), tree(t, files), "")
 		show(t, res)
-		mustList(t, res, want...)
-		mustCount(t, res, "terraformLeftOut", len(want))
+		mustList(t, res, joined(gaps,
+			bucketFindings("mods/plain/main.tf", 1, "aws_s3_bucket.in_module"),
+			madeFindings("plans/prod.tfplan", "aws_s3_bucket.planned"),
+			madeInModule("plans/prod.tfplan", "module.net", "aws_s3_bucket.planned_in_module"),
+		)...)
+		mustCount(t, res, "terraformLeftOut", len(gaps))
 
 		// Next to it, the same where nothing is taken for outside: the plan holds its module below its
 		// root, and the folder scanned by itself lies one level down.
@@ -339,14 +344,9 @@ func TestKnownGaps(t *testing.T) {
 			}
 		}
 
-		// What fails today, in the control: the failures of the plan are reported at "main.tf" and
-		// "modules/net/main.tf" — the names its files have inside the archive, read as paths of the tree.
-		// The tree has no such files; if it had, a finding would point at a file that has nothing to do
-		// with it, and "exclude" and the question whether a file is the project's would be answered for
-		// the wrong path. Trivy names only the file inside the plan (the Target of a result of the type
-		// "terraformplan-snapshot"), and locate takes every Target for a path of the tree.
+		// The failures of the plan are reported at the plan, not at "main.tf" or "modules/net/main.tf" — the
+		// names its files have inside the archive — and every finding names a file of the tree.
 		t.Run("the findings of a saved plan are reported at the plan", func(t *testing.T) {
-			knownDefect(t, "the findings of a saved plan (terraformplan-snapshot) are reported at the paths its files have inside the archive, as if those were files of the tree, and not at the plan file")
 			for _, bucket := range []string{"aws_s3_bucket.planned", "aws_s3_bucket.planned_in_module"} {
 				for _, f := range ptest.Find(control, canaryPublic, "("+bucket+")") {
 					if f.Location.Path != "plans/prod.tfplan" {
