@@ -1,0 +1,5 @@
+2026-12-21 00:41:59,812 [main ] ERROR ExtensionClientIntegration - /home/zap/.mozilla/firefox/1337hack.zap-client-profile/extension-preferences.json: Read-only file system
+2026-12-21 00:43:10,511 [main ] INFO  CommandLine - Job activeScan terminated
+2026-12-21 00:43:16,153 [main ] INFO  CommandLineBootstrap - ZAP 2.17.1 terminated.
+2026-12-21 00:44:23,347 [ZAP-ActiveScanner-1] WARN  DomXssScanRule - Skipping scanner, failed to start browser: Could not start a new session. Response code 500. Message: Failed to read marionette port 
+2026-12-21 00:44:23,347 [ZAP-ActiveScanner-0] WARN  DomXssScanRule - Skipping scanner, failed to start browser: Could not start a new session. Response code 500. Message: Failed to read marionette port 

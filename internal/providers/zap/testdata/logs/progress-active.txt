@@ -1,0 +1,26 @@
+Job activeScan set context = t
+Job activeScan set maxScanDurationInMins = 1
+Job activeScan set threadPerHost = 2
+Job activeScan set defaultStrength = low
+Job report set template = traditional-json
+Job report set reportDir = /zap/wrk
+Job report set reportFile = report
+Job spider started
+Job spider requesting URL http://127.0.0.1:54690/
+Job spider found 8 URLs
+Job spider finished, time taken: 00:00:00
+Job passiveScan-wait started
+Job passiveScan-wait finished, time taken: 00:00:00
+Job activeScan started
+Job activeScan set default strength to LOW
+Job activeScan set default threshold to MEDIUM
+Job activeScan set rule 30001 threshold to OFF
+Job activeScan set rule 40044 threshold to OFF
+Dec 21, 2026 12:42:29 AM java.util.prefs.FileSystemPreferences checkLockFile0ErrorCode
+WARNING: Could not lock User prefs.  Unix error code 2.
+Job activeScan terminated
+Job activeScan finished, time taken: 00:01:05
+Job report started
+Job report generated report /zap/wrk/report.json
+Job report finished, time taken: 00:00:00
+Automation plan succeeded!

@@ -1,0 +1,38 @@
+rules:
+  - id: secgate.js.eval
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: eval() 이나 new Function() 에 고정되지 않은 값이 들어가요. 값을 만드는 사람이 임의의 코드를 실행할 수 있어요.
+    metadata:
+      cwe: ["CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code ('Eval Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: eval($X)
+          - pattern: new Function(..., $X)
+      - pattern-not: eval("...")
+      - pattern-not: new Function(..., "...")
+  - id: secgate.js.child-process-exec
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: child_process 의 exec 에 고정되지 않은 명령이 들어가요. exec 는 셸을 거치므로 명령 주입으로 이어질 수 있어요.
+    metadata:
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: require('child_process').exec($CMD, ...)
+          - pattern: require('child_process').execSync($CMD, ...)
+          - patterns:
+              - pattern-inside: |
+                  $CP = require('child_process');
+                  ...
+              - pattern-either:
+                  - pattern: $CP.exec($CMD, ...)
+                  - pattern: $CP.execSync($CMD, ...)
+      - metavariable-pattern:
+          metavariable: $CMD
+          patterns:
+            - pattern-not: '"..."'

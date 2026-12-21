@@ -1,0 +1,37 @@
+rules:
+  - id: secgate.python.eval-exec
+    languages: [python]
+    severity: ERROR
+    message: eval() 또는 exec() 에 고정되지 않은 값이 들어가요. 값을 만드는 사람이 임의의 코드를 실행할 수 있어요.
+    metadata:
+      cwe: ["CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code ('Eval Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: eval($X, ...)
+          - pattern: exec($X, ...)
+      - pattern-not: eval("...", ...)
+      - pattern-not: exec("...", ...)
+  - id: secgate.python.subprocess-shell
+    languages: [python]
+    severity: ERROR
+    message: subprocess 를 shell=True 로 부르면서 명령이 고정된 글자가 아니에요. 셸 명령 주입으로 이어질 수 있어요.
+    metadata:
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+    patterns:
+      - pattern: subprocess.$F($CMD, ..., shell=True, ...)
+      - pattern-not: subprocess.$F("...", ..., shell=True, ...)
+  - id: secgate.python.pickle-load
+    languages: [python]
+    severity: WARNING
+    message: pickle 로 데이터를 읽어요. 믿을 수 없는 데이터를 pickle 로 읽으면 임의의 코드가 실행돼요.
+    metadata:
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      owasp: ["A08:2021 - Software and Data Integrity Failures"]
+      confidence: LOW
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)

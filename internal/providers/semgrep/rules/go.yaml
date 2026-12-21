@@ -1,0 +1,32 @@
+rules:
+  - id: secgate.go.exec-shell
+    languages: [go]
+    severity: ERROR
+    message: 셸("sh -c", "bash -c")에 고정되지 않은 명령을 넘겨요. 명령 주입으로 이어질 수 있어요.
+    metadata:
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      owasp: ["A03:2021 - Injection"]
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: exec.Command("sh", "-c", $CMD, ...)
+          - pattern: exec.Command("bash", "-c", $CMD, ...)
+          - pattern: exec.CommandContext($CTX, "sh", "-c", $CMD, ...)
+          - pattern: exec.CommandContext($CTX, "bash", "-c", $CMD, ...)
+      - metavariable-pattern:
+          metavariable: $CMD
+          patterns:
+            - pattern-not: '"..."'
+  - id: secgate.go.tls-skip-verify
+    languages: [go]
+    severity: ERROR
+    message: TLS 인증서 검사를 끄고 있어요 (InsecureSkipVerify true). 중간자 공격에 노출돼요.
+    metadata:
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      owasp: ["A02:2021 - Cryptographic Failures"]
+      confidence: HIGH
+    pattern-either:
+      - pattern: |
+          tls.Config{..., InsecureSkipVerify: true, ...}
+      - pattern: |
+          $C.InsecureSkipVerify = true
