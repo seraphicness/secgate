@@ -267,7 +267,7 @@ func TestCatalogueComplete(t *testing.T) {
 // configuration only, so a tree cannot add, widen or re-aim a target.
 func TestTreeCannotSteer(t *testing.T) {
 	files, _ := filepath.Glob("*.go")
-	forbidden := regexp.MustCompile(`env\.(Root|ReadFile|Open|Walk|Find|Exists|PolicyDir|Rel|Excluded|Foreign)\b`)
+	forbidden := regexp.MustCompile(`\benv\.(Root|ReadFile|Open|Walk|Find|Exists|PolicyDir|Rel|Excluded|Foreign)\b`)
 	n := 0
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {

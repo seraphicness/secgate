@@ -22,6 +22,11 @@ type settings struct {
 	// Active names the targets to scan actively. Each must be scanned at all, have environment "staging", and
 	// the configuration must carry authorization.confirmed. Anything else is an error, not a quiet downgrade.
 	Active []string `yaml:"active"`
+	// ProofSHA256 gives, for every active target, the hex SHA-256 of the token the target serves at
+	// testenv.ProofPath. An active scan starts only once the target has proved with it that it is a security
+	// test environment, and stops when the proof goes (internal/testenv). Required for each active target, and
+	// only for them.
+	ProofSHA256 map[string]config.Text `yaml:"proofSha256"`
 	// Paths gives, per target, the path prefixes inside the scope. Default: the paths of the target's baseUrl
 	// and apiUrl.
 	Paths map[string][]string `yaml:"paths"`
@@ -73,6 +78,7 @@ type target struct {
 	Scope       []endpoint
 	Prefixes    []string
 	Headers     map[string]string // resolved credentials; never printed
+	Proof       string            // hex SHA-256 of the test-environment proof; set for active targets only
 	RPS         float64
 	Concurrency int
 	MaxRequests int
@@ -156,6 +162,13 @@ func (l lookups) makePlan() (*plan, error) {
 			return nil, fmt.Errorf("대상 %q 에 능동 검사를 하려면 authorization.by 에 허락한 사람이 있어야 해요", n)
 		case strings.ToLower(strings.TrimSpace(t.Environment)) != stagingEnvironment:
 			return nil, fmt.Errorf("대상 %q 의 environment 가 %q 라서 능동 검사를 할 수 없어요. 능동 검사는 environment: staging 인 대상에만 해요", n, t.Environment)
+		case !s.ProofSHA256[n].IsSet():
+			return nil, fmt.Errorf("대상 %q 에 능동 검사를 하려면 providers.zap.proofSha256.%s 가 있어야 해요. 대상이 보안 테스트 환경임을 증명해야 공격 모양의 요청을 보내요", n, n)
+		}
+	}
+	for n := range s.ProofSHA256 {
+		if !active[n] {
+			return nil, fmt.Errorf("providers.zap.proofSha256 의 %q 는 능동 검사 대상(providers.zap.active)이 아니에요", n)
 		}
 	}
 	for n := range s.Paths {
@@ -205,6 +218,13 @@ func (l lookups) makePlan() (*plan, error) {
 // resolve turns one configured target into what the scan may do with it.
 func (l lookups) resolve(name string, ct config.Target, active bool, budget time.Duration) (target, error) {
 	t := target{Name: name, Environment: strings.TrimSpace(ct.Environment), Active: active, Budget: budget}
+	if active {
+		proof, err := l.text(l.settings.ProofSHA256[name])
+		if err != nil {
+			return t, fmt.Errorf("providers.zap.proofSha256: %w", err)
+		}
+		t.Proof = proof
+	}
 	var starts []*url.URL
 	for _, field := range []struct {
 		key string

@@ -1,14 +1,27 @@
 package zap
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+
+	"github.com/seraphicness/secgate/internal/testenv"
 )
+
+// testEnvToken is the proof the vulnerable server serves at testenv.ProofPath unless told not to.
+const testEnvToken = "zap-test-environment-proof-token-0123456789abcdef"
+
+func testEnvDigest() string {
+	d := sha256.Sum256([]byte(testEnvToken))
+	return hex.EncodeToString(d[:])
+}
 
 // fakeToken is the credential the tests configure for their targets. It is obviously not a real one.
 const fakeToken = "fake-staging-token-not-a-secret-0123456789"
@@ -25,6 +38,9 @@ type recorder struct {
 	mu   sync.Mutex
 	reqs []seen
 	srv  *httptest.Server
+	// noProof makes the server answer 404 at testenv.ProofPath; proofs counts the times it was asked.
+	noProof atomic.Bool
+	proofs  atomic.Int32
 }
 
 func (r *recorder) record(req *http.Request) {
@@ -63,6 +79,15 @@ func newOther(t *testing.T) *recorder {
 func newVulnerable(t *testing.T, other string) *recorder {
 	r := &recorder{}
 	r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == testenv.ProofPath {
+			r.proofs.Add(1)
+			if r.noProof.Load() {
+				http.NotFound(w, req)
+				return
+			}
+			fmt.Fprintf(w, `{"schema":%q,"token":%q}`, testenv.Schema, testEnvToken)
+			return
+		}
 		r.record(req)
 		w.Header().Set("Set-Cookie", "sid=abc123; Path=/")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

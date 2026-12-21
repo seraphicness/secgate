@@ -11,7 +11,12 @@
 //   - it is named in providers.zap.active;
 //   - the configuration carries authorization.confirmed: true and authorization.by;
 //   - its environment is exactly "staging". Every other value — "production", "prod", anything unknown — leaves
-//     the target passive-only.
+//     the target passive-only;
+//   - providers.zap.proofSha256.<target> is set, and the target proves with it that it is a security test
+//     environment (internal/testenv): before the scan starts, while it runs (every request of the gate goes
+//     through the lock, which asks for the proof again and stops when it is gone), and when it ends. A target
+//     that does not prove is not scanned actively at all; one whose proof goes during the scan makes the run an
+//     error.
 //
 // How the rules of a scan are enforced. ZAP runs in a container (toolchain.RunContainer) and is configured to
 // send every connection through a proxy inside secgate, the gate (proxy.go), which it reaches under the name
@@ -107,6 +112,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -115,6 +121,7 @@ import (
 	"github.com/seraphicness/secgate/internal/config"
 	"github.com/seraphicness/secgate/internal/core"
 	"github.com/seraphicness/secgate/internal/engine"
+	"github.com/seraphicness/secgate/internal/testenv"
 	"github.com/seraphicness/secgate/internal/toolchain"
 )
 
@@ -237,6 +244,14 @@ func (p provider) scan(ctx context.Context, env *engine.Env, pl *plan, t target,
 	if err != nil {
 		return nil, err
 	}
+	var lock *testenv.Lock
+	if t.Active {
+		// Every request of an active scan goes through the test-environment lock: the target proves before the
+		// first one and keeps proving, and the lock pins its addresses and bounds the requests.
+		if lock, err = openLock(ctx, t, g); err != nil {
+			return nil, fmt.Errorf("대상이 보안 테스트 환경임을 증명하지 못해 능동 검사를 하지 않았어요: %w", err)
+		}
+	}
 	if err := g.start(pl.ProxyBind); err != nil {
 		return nil, fmt.Errorf("프록시를 열지 못했어요: %w", err)
 	}
@@ -262,6 +277,11 @@ func (p provider) scan(ctx context.Context, env *engine.Env, pl *plan, t target,
 	c := containerSpec(dir, pl, t)
 	run, runErr := env.Tools.RunContainer(ctx, c)
 	g.close()
+	if lock != nil {
+		if err := lock.Close(ctx); err != nil {
+			return &scanOutcome{stats: statsMap(g.stats.snapshot(), t)}, fmt.Errorf("검사가 끝날 때 대상이 더는 보안 테스트 환경임을 증명하지 못했어요. 결과를 믿을 수 없어요: %w", err)
+		}
+	}
 	st := g.stats.snapshot()
 	out := &scanOutcome{stats: statsMap(st, t)}
 
@@ -380,4 +400,23 @@ func containerSpec(dir string, pl *plan, t target) toolchain.Container {
 		c.AddHosts = []string{pl.ProxyHost + ":host-gateway"}
 	}
 	return c
+}
+
+// openLock proves the target of an active scan and puts the lock between the gate and the target.
+func openLock(ctx context.Context, t target, g *gate) (*testenv.Lock, error) {
+	inner, ok := g.upstream.(*http.Transport)
+	if !ok {
+		return nil, errors.New("프록시의 연결 방식이 예상과 달라요")
+	}
+	spec := testenv.Spec{Name: t.Name, Environment: t.Environment, ProofSHA256: t.Proof,
+		Limits: testenv.Limits{RPS: t.RPS, MaxRequests: t.MaxRequests, Timeout: t.Budget + containerSlack}}
+	for _, e := range t.Scope {
+		spec.Scope = append(spec.Scope, testenv.Endpoint{Scheme: e.Scheme, Host: e.Host, Port: e.Port})
+	}
+	lock, err := testenv.Open(ctx, spec, testenv.Options{Transport: inner})
+	if err != nil {
+		return nil, err
+	}
+	g.upstream = lock
+	return lock, nil
 }

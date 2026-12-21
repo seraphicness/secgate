@@ -18,8 +18,22 @@ func planFor(t *testing.T, yml string, s settings) (*plan, error) {
 	}
 	env := map[string]string{"ZAPTEST_TOKEN": fakeToken, "ZAPTEST_URL": "http://env.example.test/app/", "ZAPTEST_WILD": "*.example.test"}
 	res := &config.Resolver{Lookup: func(k string) (string, bool) { v, ok := env[k]; return v, ok }}
-	l := lookups{cfg: cfg, text: res.Text, secret: res.Secret, settings: s}
+	l := lookups{cfg: cfg, text: res.Text, secret: res.Secret, settings: withProofs(s)}
 	return l.makePlan()
+}
+
+const testProof = "0000000000000000000000000000000000000000000000000000000000000000"
+
+// withProofs gives every active target a proof hash when the settings name none (nil map); tests of the
+// proof rule itself pass a map of their own.
+func withProofs(s settings) settings {
+	if s.ProofSHA256 == nil && len(s.Active) > 0 {
+		s.ProofSHA256 = map[string]config.Text{}
+		for _, n := range s.Active {
+			s.ProofSHA256[n] = testProof
+		}
+	}
+	return s
 }
 
 const authorised = "authorization:\n  confirmed: true\n  by: test-owner\n"
@@ -48,7 +62,9 @@ func TestPlanActiveRules(t *testing.T) {
 		{"active with by but not confirmed", "version: 1\nauthorization:\n  by: test-owner\n" + stagingA, settings{Active: []string{"a"}}, "confirmed", false},
 		{"active of unknown target", "version: 1\n" + authorised + stagingA, settings{Active: []string{"b"}}, "targets 에 없는", false},
 		{"active not scanned", "version: 1\n" + authorised + stagingA + "  b:\n    environment: staging\n    baseUrl: http://b.example.test/\n", settings{Targets: []string{"b"}, Active: []string{"a"}}, "검사하지 않는", false},
-		{"active twice", "version: 1\n" + authorised + stagingA, settings{Active: []string{"a", "a"}}, "두 번", false},
+		{"active twice", "version: 1\n" + authorised + stagingA, settings{Active: []string{"a", "a"}, ProofSHA256: map[string]config.Text{"a": testProof}}, "두 번", false},
+		{"active without a proof", "version: 1\n" + authorised + stagingA, settings{Active: []string{"a"}, ProofSHA256: map[string]config.Text{}}, "proofSha256", false},
+		{"proof of a passive target", "version: 1\n" + authorised + stagingA, settings{ProofSHA256: map[string]config.Text{"a": testProof}}, "능동 검사 대상", false},
 		{"unlisted target refused", "version: 1\n" + stagingA, settings{Targets: []string{"evil"}}, "없는 대상", false},
 		{"no targets", "version: 1\n", settings{}, "targets", false},
 	}
@@ -165,7 +181,7 @@ func TestPlanAuthorisationNeedsBy(t *testing.T) {
 	}
 	res := &config.Resolver{Lookup: func(string) (string, bool) { return "", false }}
 	cfg.Authorization = config.Authorization{Confirmed: true, By: " "}
-	l := lookups{cfg: cfg, text: res.Text, secret: res.Secret, settings: settings{Active: []string{"a"}}}
+	l := lookups{cfg: cfg, text: res.Text, secret: res.Secret, settings: withProofs(settings{Active: []string{"a"}})}
 	if _, err := l.makePlan(); err == nil || !strings.Contains(err.Error(), "authorization.by") {
 		t.Fatalf("err %v", err)
 	}

@@ -151,9 +151,13 @@ targets:
 providers:
   zap:
     active: [stage]
+    proofSha256: {stage: `+testEnvDigest()+`}
     maxDuration: 4m
 `)
 	ptest.MustBeOK(t, res)
+	if app.proofs.Load() < 2 {
+		t.Errorf("the proof was asked for %d times; want before and after the scan", app.proofs.Load())
+	}
 	mustNotLeak(t, res)
 	xss := ptest.MustFind(t, res, "zap.40012", "/app/search")
 	if xss.Check != DASTActive.ID || xss.Severity != core.SeverityHigh {
@@ -178,6 +182,37 @@ providers:
 	}
 	if c := checkOf(res, DASTActive.ID); c.Status != core.CheckFail {
 		t.Errorf("dast.active: %s, want fail", c.Status)
+	}
+}
+
+// A staging target that does not prove it is a security test environment is not scanned actively: the run is
+// an error and the target receives nothing but the request for the proof.
+func TestIntegrationActiveWithoutProof(t *testing.T) {
+	t.Parallel()
+	app := newVulnerable(t, "http://other.invalid")
+	app.noProof.Store(true)
+	res := runZAP(t, `version: 1
+authorization:
+  confirmed: true
+  by: test-owner
+targets:
+  stage:
+    environment: staging
+    baseUrl: `+app.srv.URL+`/app/
+providers:
+  zap:
+    active: [stage]
+    proofSha256: {stage: `+testEnvDigest()+`}
+    maxDuration: 4m
+`)
+	if res.Status != core.StatusError {
+		t.Errorf("status %s, want error", res.Status)
+	}
+	if n := len(app.all()); n != 0 {
+		t.Errorf("the target received %d requests without the proof", n)
+	}
+	if app.proofs.Load() == 0 {
+		t.Error("the proof was never asked for")
 	}
 }
 
