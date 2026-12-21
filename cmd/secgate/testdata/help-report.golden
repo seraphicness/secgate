@@ -1,0 +1,17 @@
+사용법: secgate report --in 폴더 --format 형식 [옵션]
+
+secgate scan 이 쓴 결과 폴더(decision.json · run.json · results/)에서 보고서를 다시 만들어요.
+다시 판정하지 않아요: 저장된 판정을 그대로 보여 줘요. 보고서를 만들었으면 종료 코드 0 이에요
+(판정이 차단이어도 0 이에요. 게이트의 종료 코드는 scan 이 정해요).
+
+필수:
+  --in 폴더             scan 의 결과 폴더
+  --format 형식         summary (Markdown, 1 MiB 까지) · comment (Markdown, 65,536바이트까지, 첫 줄에 숨은 표식)
+                        · sarif · annotations (GitHub Actions 주석) · decision (decision.json 그대로)
+
+옵션:
+  --out 경로            쓸 곳. summary·comment·annotations·decision 은 새 파일(기본: 표준 출력),
+                        sarif 는 없는 폴더나 빈 폴더(필수)예요. 있는 파일은 덮어쓰지 않아요.
+  --marker 키           comment 의 표식 키 (기본 gate)
+  --sarif-anchor 경로   파일이 없는 문제를 붙일 저장소 안의 파일
+  --max N               annotations 의 최대 개수 (기본 10)
