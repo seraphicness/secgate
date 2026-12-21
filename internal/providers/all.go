@@ -10,11 +10,17 @@ package providers
 import (
 	"github.com/seraphicness/secgate/internal/engine"
 	"github.com/seraphicness/secgate/internal/providers/cargoaudit"
+	"github.com/seraphicness/secgate/internal/providers/checkov"
+	"github.com/seraphicness/secgate/internal/providers/codeql"
 	"github.com/seraphicness/secgate/internal/providers/cosign"
 	"github.com/seraphicness/secgate/internal/providers/dependabot"
+	"github.com/seraphicness/secgate/internal/providers/gcp"
 	"github.com/seraphicness/secgate/internal/providers/gitleaks"
+	"github.com/seraphicness/secgate/internal/providers/redteam"
+	"github.com/seraphicness/secgate/internal/providers/semgrep"
 	"github.com/seraphicness/secgate/internal/providers/suppressions"
 	"github.com/seraphicness/secgate/internal/providers/trivy"
+	"github.com/seraphicness/secgate/internal/providers/zap"
 	"github.com/seraphicness/secgate/internal/providers/zizmor"
 	"github.com/seraphicness/secgate/internal/script"
 )
@@ -24,12 +30,18 @@ import (
 func All() []engine.Provider {
 	return []engine.Provider{
 		cargoaudit.New(),
+		checkov.New(),
+		codeql.New(),
 		cosign.New(),
 		dependabot.New(),
+		gcp.New(),
 		gitleaks.New(),
+		redteam.New(),
 		script.New(),
+		semgrep.New(),
 		suppressions.New(),
 		trivy.New(),
+		zap.New(),
 		zizmor.New(),
 	}
 }
