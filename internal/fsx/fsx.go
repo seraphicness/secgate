@@ -89,6 +89,22 @@ func Within(root, path string) (bool, error) {
 	return false, nil
 }
 
+// AbsAnywhere reports whether p, a path written in a configuration or reported by a tool, is anything other than
+// relative to a folder on some system: rooted ("/x", `\x`, and so UNC `\\server\share` and the `\\?\` forms), or
+// naming a drive ("C:/x", `C:\x`, and the drive-relative "C:x"). Such a path is refused, or taken as outside a
+// tree, on every system alike: configuration is shared between machines, and a tool may report a path written on
+// another system. Backslashes count as separators here whatever the system.
+//
+// That covers everything filepath.IsAbs or filepath.VolumeName see on either system: on Unix an absolute path
+// starts with "/", and on Windows a volume or an absolute path starts with a drive letter or a separator.
+// (TestAbsAnywhereCoversTheSystem holds that.)
+func AbsAnywhere(p string) bool {
+	return strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\`) || len(p) >= 2 && p[1] == ':' && isLetter(p[0])
+}
+
+// isLetter reports whether c is an ASCII letter, as a drive letter is.
+func isLetter(c byte) bool { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }
+
 // withinByName compares two absolute, cleaned paths by their names only.
 func withinByName(root, p string) bool {
 	if caseInsensitive {

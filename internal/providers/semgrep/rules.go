@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/seraphicness/secgate/internal/fsx"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -227,7 +228,9 @@ func loadRules(policyDir string, cfg settings) (*ruleSet, error) {
 // The path is relative to the policy folder; one that leaves it, absolute or through a link, is refused.
 func addConfigured(rs *ruleSet, root *os.Root, p string) error {
 	clean := path.Clean(strings.ReplaceAll(p, `\`, "/"))
-	if p == "" || path.IsAbs(clean) || filepath.IsAbs(p) || clean == ".." || strings.HasPrefix(clean, "../") || filepath.VolumeName(p) != "" {
+	// fsx.AbsAnywhere: a drive letter or a leading backslash is refused on every system, not only where it
+	// means something; the configuration is shared between machines.
+	if p == "" || fsx.AbsAnywhere(p) || clean == ".." || strings.HasPrefix(clean, "../") {
 		return fmt.Errorf("rules 의 경로 %q 는 정책 폴더 안의 상대 경로여야 해요", p)
 	}
 	info, err := root.Lstat(filepath.FromSlash(clean))

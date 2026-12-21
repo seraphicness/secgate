@@ -15,6 +15,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/seraphicness/secgate/internal/config"
+	"github.com/seraphicness/secgate/internal/fsx"
 )
 
 // AttestationsVersion is the version of the attestations file this build reads.
@@ -97,7 +98,7 @@ func ReadAttestations(policyDir, rel string, cat *Catalogue, now time.Time) (*At
 		return nil, errors.New(what + "을 읽을 정책 폴더가 정해지지 않았어요")
 	}
 	clean := path.Clean(strings.ReplaceAll(rel, `\`, "/"))
-	if rel == "" || path.IsAbs(clean) || filepath.IsAbs(rel) || filepath.VolumeName(rel) != "" ||
+	if rel == "" || path.IsAbs(clean) || fsx.AbsAnywhere(rel) || filepath.IsAbs(rel) || filepath.VolumeName(rel) != "" ||
 		clean == ".." || strings.HasPrefix(clean, "../") || clean == "." {
 		return nil, fmt.Errorf("%s의 경로 %q 는 정책 폴더 안의 상대 경로여야 해요", what, rel)
 	}

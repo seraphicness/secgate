@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/seraphicness/secgate/internal/fsx"
 )
 
 // resolvePath returns the absolute form of p with every symbolic link in its existing part resolved. The part
@@ -169,7 +171,7 @@ func readBounded(path string, max int64) ([]byte, error) {
 // dir: an absolute path, "..", and a link anywhere on the way are refused (os.Root).
 func readInside(dir, rel string, max int64) ([]byte, error) {
 	clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel)))
-	if rel == "" || filepath.IsAbs(rel) || filepath.VolumeName(rel) != "" || strings.HasPrefix(rel, "/") ||
+	if rel == "" || fsx.AbsAnywhere(rel) || filepath.IsAbs(rel) || filepath.VolumeName(rel) != "" ||
 		clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
 		return nil, fmt.Errorf("경로 %q 는 정책 폴더 안의 상대 경로여야 해요", rel)
 	}

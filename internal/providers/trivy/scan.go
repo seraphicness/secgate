@@ -16,6 +16,7 @@ import (
 	"github.com/seraphicness/secgate/internal/checks"
 	"github.com/seraphicness/secgate/internal/core"
 	"github.com/seraphicness/secgate/internal/engine"
+	"github.com/seraphicness/secgate/internal/fsx"
 	"github.com/seraphicness/secgate/internal/glob"
 	"github.com/seraphicness/secgate/internal/toolchain"
 	"github.com/seraphicness/secgate/internal/trivyx"
@@ -944,11 +945,13 @@ func safeDetail(text string) string {
 // folder scanned on its own (isSubRoot) takes from a folder next to it. inside is false for a path that leaves
 // the tree, and for an absolute one.
 func resolve(sub, reported string) (rel string, inside bool) {
-	reported = strings.ReplaceAll(reported, `\`, "/")
-	if reported == "" || strings.HasPrefix(reported, "/") || filepath.IsAbs(filepath.FromSlash(reported)) || filepath.VolumeName(filepath.FromSlash(reported)) != "" {
+	// A path that is absolute on any system — a drive letter, UNC, a leading "/" or "\" — is outside on every
+	// system: Trivy may report a path written on another one (a list of downloaded modules, say), and taking
+	// it for a path of the tree would place a result in the tree that came from elsewhere.
+	if reported == "" || fsx.AbsAnywhere(reported) {
 		return "", false
 	}
-	rel = path.Join(sub, reported)
+	rel = path.Join(sub, strings.ReplaceAll(reported, `\`, "/"))
 	if rel == ".." || strings.HasPrefix(rel, "../") {
 		return "", false
 	}

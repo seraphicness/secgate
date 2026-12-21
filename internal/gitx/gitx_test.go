@@ -22,7 +22,9 @@ import (
 // machine), optionally feeding it input.
 func gitIn(t *testing.T, dir string, stdin []byte, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", "-c", "protocol.file.allow=always"}, args...)...)
+	// No automatic maintenance: since Git 2.47 a commit starts "git maintenance run --auto --detach" in the
+	// background, which holds objects/maintenance.lock and may repack the repository while a test examines it.
+	cmd := exec.Command("git", append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", "-c", "protocol.file.allow=always", "-c", "maintenance.auto=false", "-c", "gc.auto=0"}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+nullDevice, "GIT_CONFIG_NOSYSTEM=1", "GIT_NO_REPLACE_OBJECTS=1")
 	if stdin != nil {
@@ -134,12 +136,15 @@ func mustHoldHistory(t *testing.T, src string, s *Snapshot) {
 	if len(in) != s.Commits+s.Synthetic {
 		t.Errorf("the snapshot holds %d commits, want %d + %d", len(in), s.Commits, s.Synthetic)
 	}
-	// Commits that add nothing are not listed. The sentinel adds a file, and must come last. (The options make
-	// Git print the changes as well; only the lines that are a commit id are of interest here.)
+	// Commits that add nothing are not listed. The sentinel adds a file, and must come last. The log is read the
+	// way scanners read it, with the changes ("-p -U0", as gitleaks runs it): without a diff format, whether
+	// "--diff-filter" still lists a commit depends on the Git version (2.47 lists none at all). Only the header
+	// lines are of interest here; every line of a change starts with "+", "-", "@" or a diff keyword.
+	const header = "secgate-commit "
 	var order []string
-	for _, line := range lines(git(t, s.Dir, append([]string{"log", "--format=%H"}, s.LogArgs()...)...)) {
-		if objectName.MatchString(line) {
-			order = append(order, line)
+	for _, line := range lines(git(t, s.Dir, append([]string{"log", "-p", "-U0", "--format=" + header + "%H"}, s.LogArgs()...)...)) {
+		if id, ok := strings.CutPrefix(line, header); ok && objectName.MatchString(id) {
+			order = append(order, id)
 		}
 	}
 	if len(order) == 0 || order[len(order)-1] != s.Tip {

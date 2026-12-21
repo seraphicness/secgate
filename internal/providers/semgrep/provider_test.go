@@ -316,6 +316,12 @@ func TestSettings(t *testing.T) {
 		"providers:\n  semgrep:\n    rules: [/etc/rules.yaml]\n":   "상대 경로",
 		"providers:\n  semgrep:\n    rules: [missing.yaml]\n":      "missing.yaml",
 		"providers:\n  semgrep:\n    rules: ['C:/x/rules.yaml']\n": "상대 경로",
+		// A path of another system is refused on every system: the configuration is shared between machines.
+		"providers:\n  semgrep:\n    rules: ['C:\\x\\rules.yaml']\n":         "상대 경로",
+		"providers:\n  semgrep:\n    rules: ['C:rules.yaml']\n":              "상대 경로",
+		"providers:\n  semgrep:\n    rules: ['\\rules.yaml']\n":              "상대 경로",
+		"providers:\n  semgrep:\n    rules: ['\\\\server\\share\\r.yaml']\n": "상대 경로",
+		"providers:\n  semgrep:\n    rules: ['rules\\..\\..\\x.yaml']\n":     "상대 경로",
 	} {
 		ptest.MustFail(t, ptest.Run(t, New(), root, "version: 1\n"+cfg), want)
 	}

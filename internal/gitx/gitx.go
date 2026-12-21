@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/seraphicness/secgate/internal/fsx"
 	"github.com/seraphicness/secgate/internal/toolchain"
 )
 
@@ -241,7 +242,7 @@ func (r *Repo) Show(ctx context.Context, ref, path string) ([]byte, error) {
 		return nil, fmt.Errorf("쓸 수 없는 Git 참조예요: %q", ref)
 	}
 	clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(path)))
-	if path == "" || filepath.IsAbs(filepath.FromSlash(path)) || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.ContainsAny(path, "\r\n") {
+	if path == "" || fsx.AbsAnywhere(path) || filepath.IsAbs(filepath.FromSlash(path)) || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.ContainsAny(path, "\r\n") {
 		return nil, fmt.Errorf("저장소 안의 파일 경로가 아니에요: %q", path)
 	}
 	// "<ref>:./<path>" names the file relative to the current directory, and cat-file prints it byte for byte

@@ -100,9 +100,18 @@ func TestWithinThroughJunction(t *testing.T) {
 	if ev, err := filepath.EvalSymlinks(intoTree); err == nil && !samePath(ev, intoTree) {
 		t.Logf("note: EvalSymlinks resolved the junction here (%s); the case still has to hold", ev)
 	}
+	// Resolve answers with the system's final name, which need not be the spelling of TEMP: that may hold short
+	// (8.3) names, the final name has the long ones. So the folder is compared by identity, and by its name as
+	// Resolve gives it for the folder itself.
 	real, err := Resolve(intoTree)
-	if err != nil || !samePath(real, inTree) {
-		t.Fatalf("Resolve(%s) = %q, %v; want %s", intoTree, real, err, inTree)
+	if err != nil {
+		t.Fatalf("Resolve(%s): %v", intoTree, err)
+	}
+	if want := mustResolve(t, inTree); !samePath(real, want) {
+		t.Fatalf("Resolve(%s) = %q; want %s", intoTree, real, want)
+	}
+	if a, err1 := os.Stat(real); err1 != nil || !os.SameFile(a, mustStat(t, inTree)) {
+		t.Fatalf("Resolve(%s) = %q, which is not the folder %s: %v", intoTree, real, inTree, err1)
 	}
 	mustWithin(t, tree, intoTree, true)
 	mustWithin(t, tree, filepath.Join(intoTree, "."), true)
@@ -147,6 +156,15 @@ func TestWithinThroughSymlink(t *testing.T) {
 	mustWithin(t, tree, elsewhere, false)
 }
 
+func mustStat(t *testing.T, p string) os.FileInfo {
+	t.Helper()
+	info, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info
+}
+
 func mustResolve(t *testing.T, p string) string {
 	t.Helper()
 	r, err := Resolve(p)
@@ -173,5 +191,36 @@ func TestWithinByIdentity(t *testing.T) {
 	}
 	if withinByIdentity(target, filepath.Dir(link)) {
 		t.Fatal("control: the folder holding the junction is not inside")
+	}
+}
+
+// TestAbsAnywhere: a path that is absolute, or names a drive, on any system is taken as such on every system.
+func TestAbsAnywhere(t *testing.T) {
+	for _, p := range []string{
+		"/", "/etc/x", "//server/share/x", `\`, `\x`, `\\server\share\x`, `\\?\C:\x`, `\\.\pipe\x`,
+		"C:", "C:/x", `C:\x`, "C:x", "c:x", "x:y", "Z:", `z:\`,
+	} {
+		if !AbsAnywhere(p) {
+			t.Errorf("AbsAnywhere(%q) = false", p)
+		}
+	}
+	for _, p := range []string{
+		"", ".", "..", "x", "x/y", `x\y`, "../x", `..\x`, "./C:/x", "1:x", ":x", "é:x", "C", "x/C:/y", "rules.yaml",
+	} {
+		if AbsAnywhere(p) {
+			t.Errorf("AbsAnywhere(%q) = true", p)
+		}
+	}
+}
+
+// TestAbsAnywhereCoversTheSystem: whatever this system takes as absolute or as a volume, AbsAnywhere does too.
+func TestAbsAnywhereCoversTheSystem(t *testing.T) {
+	for _, p := range []string{
+		"/x", `\x`, `\\server\share`, `\\server\share\x`, "//server/share", `\\?\C:\x`, `\\?\UNC\s\h`,
+		`\\.\C:\x`, `\??\C:\x`, "C:", "C:x", `C:\x`, "C:/x", "x", "x/y", `x\y`, "..", "NUL", "COM1", "x:y",
+	} {
+		if (filepath.IsAbs(p) || filepath.VolumeName(p) != "") && !AbsAnywhere(p) {
+			t.Errorf("%q is absolute or a volume here (%s), but not to AbsAnywhere", p, runtime.GOOS)
+		}
 	}
 }

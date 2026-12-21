@@ -241,7 +241,7 @@ func nameOf(file string) (string, error) {
 
 // localPath reports whether p is a relative, clean, forward-slash path that stays below its base.
 func localPath(p string) bool {
-	return p != "" && !strings.Contains(p, `\`) && filepath.IsLocal(filepath.FromSlash(p)) && !strings.HasPrefix(p, "/")
+	return p != "" && !strings.Contains(p, `\`) && !fsx.AbsAnywhere(p) && filepath.IsLocal(filepath.FromSlash(p))
 }
 
 // inside reports whether path is part of root: by name, after every link and junction is resolved, and by

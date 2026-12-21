@@ -48,6 +48,12 @@ func TestOutsideModule(t *testing.T) {
 		{"", `DEBUG	[terraform parser] Parsing FS	module="root" module="vpc" file_path="../../../etc/modules/vpc"`, "module.vpc", true},
 		{"", `DEBUG	[terraform parser] Parsing FS	module="root" module="vpc" file_path="/etc/modules/vpc"`, "module.vpc", true},
 		{"", `DEBUG	[terraform parser] Parsing FS	module="root" module="vpc" file_path="C:\\modules\\vpc"`, "module.vpc", true},
+		// Absolute on some system is outside on every system.
+		{"", `DEBUG	[terraform parser] Parsing FS	module="root" module="vpc" file_path="C:/modules/vpc"`, "module.vpc", true},
+		{"", `DEBUG	[terraform parser] Parsing FS	module="root" module="vpc" file_path="C:modules"`, "module.vpc", true},
+		{"", `DEBUG	[terraform parser] Parsing FS	module="root" module="vpc" file_path="\\modules\\vpc"`, "module.vpc", true},
+		{"", `DEBUG	[terraform parser] Parsing FS	module="root" module="vpc" file_path="\\\\server\\share\\vpc"`, "module.vpc", true},
+		{"dev", `DEBUG	[terraform parser] Parsing FS	module="root" module="vpc" file_path="C:\\modules\\vpc"`, "module.vpc", true},
 		{"", `DEBUG	[terraform parser] Parsing FS	module="root" module="vpc" file_path="..\\outside"`, "module.vpc", true},
 		{"", `DEBUG	[terraform parser] Parsing FS	module="root" module="vpc" file_path="infra\\..\\..\\outside"`, "module.vpc", true},
 		// The innermost module is the one that is read.
@@ -492,7 +498,7 @@ func TestLocateKeepsToTheTree(t *testing.T) {
 		t.Errorf("a downloaded module: %+v, %v", at, ok)
 	}
 	// Outside the tree: never, wherever it is used from.
-	for _, target := range []string{"../outside/mod/main.tf", "../../etc/x.tf", "/etc/x.tf", `C:\x\main.tf`, ""} {
+	for _, target := range []string{"../outside/mod/main.tf", "../../etc/x.tf", "/etc/x.tf", `C:\x\main.tf`, "C:/x/main.tf", "C:main.tf", `\x\main.tf`, `\\server\share\main.tf`, "//server/share/main.tf", ""} {
 		if at, ok := s.locate("", target, cause); ok {
 			t.Errorf("a result at %q, outside the tree, is reported at %+v", target, at)
 		}
