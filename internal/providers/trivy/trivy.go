@@ -120,13 +120,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/seraphicness/secgate/internal/checks"
 	"github.com/seraphicness/secgate/internal/config"
 	"github.com/seraphicness/secgate/internal/core"
 	"github.com/seraphicness/secgate/internal/engine"
+	"github.com/seraphicness/secgate/internal/fsx"
 	"github.com/seraphicness/secgate/internal/toolchain"
 	"github.com/seraphicness/secgate/internal/trivyx"
 )
@@ -290,18 +290,13 @@ func begin(ctx context.Context, env *engine.Env, res *core.Result) (*scan, error
 // outsideTree refuses a scratch directory inside the examined tree: Trivy reads the tree where it lies, and
 // would find there what secgate plants to test it.
 func outsideTree(root, work string) error {
-	resolve := func(p string) string {
-		if real, err := filepath.EvalSymlinks(p); err == nil {
-			return real
-		}
-		return p
-	}
-	rel, err := filepath.Rel(resolve(root), resolve(work))
+	// fsx.Within resolves junctions too, which filepath.EvalSymlinks leaves as they are, and errs on the side
+	// of inside. A folder whose place cannot be established is refused as well.
+	in, err := fsx.Within(root, work)
 	if err != nil {
-		// On another volume: certainly not inside.
-		return nil
+		return fmt.Errorf("임시 작업 폴더가 검사 대상 밖에 있는지 확인하지 못했어요: %w", err)
 	}
-	if rel == "." || (!strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel)) {
+	if in {
 		return fmt.Errorf("임시 작업 폴더(%s)가 검사 대상 안에 있어요. secgate 가 시험용으로 만드는 파일까지 검사하게 되니, 검사 대상을 더 좁은 폴더로 지정하거나 임시 폴더(TMP, TMPDIR)를 검사 대상 밖으로 옮겨 주세요", work)
 	}
 	return nil

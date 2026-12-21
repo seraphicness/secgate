@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -518,8 +520,25 @@ func TestLineReader(t *testing.T) {
 
 func TestOutsideTree(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "sub", "work"), 0o700); err != nil {
-		t.Fatal(err)
+	for _, d := range []string{filepath.Join(root, "sub", "work"), root + "-sibling", filepath.Join(root, "..", "elsewhere")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(d) })
+	}
+	// A folder that does not exist cannot be placed: refused.
+	if err := outsideTree(root, filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Error("a missing work folder was accepted")
+	}
+	if runtime.GOOS == "windows" {
+		// A junction outside the tree that leads into it (filepath.EvalSymlinks leaves it unresolved).
+		link := filepath.Join(t.TempDir(), "j")
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, filepath.Join(root, "sub", "work")).CombinedOutput(); err != nil {
+			t.Fatalf("mklink /J: %v\n%s", err, out)
+		}
+		if err := outsideTree(root, link); err == nil {
+			t.Error("a work folder reached through a junction into the tree was accepted")
+		}
 	}
 	for work, inside := range map[string]bool{
 		root:                                   true,

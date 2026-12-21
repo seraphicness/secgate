@@ -2,7 +2,9 @@ package policy
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -196,4 +198,108 @@ func TestLoadThenJudge(t *testing.T) {
 	if d := Judge(in); d.Verdict != VerdictError || d.ExitCode() != 2 {
 		t.Errorf("two files for one run: verdict %s, want error", d.Verdict)
 	}
+}
+
+// bound lowers one of LoadResults' bounds for the test.
+func bound[T any](t *testing.T, v *T, to T) {
+	t.Helper()
+	old := *v
+	*v = to
+	t.Cleanup(func() { *v = old })
+}
+
+func fileSize(t *testing.T, path string) int64 {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.Size()
+}
+
+func TestLoadResultsBounds(t *testing.T) {
+	two := func(t *testing.T) string {
+		dir := t.TempDir()
+		store(t, dir, "a.json", run(t, "alpha", finding(id("CVE-1")), finding(id("CVE-2"))))
+		store(t, dir, "b.json", run(t, "beta", finding(id("CVE-3")), finding(id("CVE-4"))))
+		return dir
+	}
+	mustLoad := func(t *testing.T, dir string, n int) {
+		t.Helper()
+		if results, err := LoadResults(dir); err != nil || len(results) != n {
+			t.Fatalf("control: LoadResults = %d results, %v; want %d", len(results), err, n)
+		}
+	}
+	mustRefuse := func(t *testing.T, dir string, fragments ...string) {
+		t.Helper()
+		results, err := LoadResults(dir)
+		if err == nil || results != nil || !mentions(err.Error(), fragments...) {
+			t.Fatalf("LoadResults = %d results, %v; want an error mentioning %q and no results", len(results), err, fragments)
+		}
+	}
+
+	t.Run("result files in the folder", func(t *testing.T) {
+		dir := two(t)
+		bound(t, &maxResultFiles, 2)
+		mustLoad(t, dir, 2)
+		put(t, dir, "notes.txt", "not counted")
+		mustLoad(t, dir, 2)
+		store(t, dir, "c.json", run(t, "gamma"))
+		mustRefuse(t, dir, "3개", "2개까지")
+	})
+
+	t.Run("bytes of one file", func(t *testing.T) {
+		dir := two(t)
+		size := fileSize(t, filepath.Join(dir, "a.json"))
+		bound(t, &maxResultBytes, max(size, fileSize(t, filepath.Join(dir, "b.json"))))
+		mustLoad(t, dir, 2)
+		bound(t, &maxResultBytes, size-1)
+		mustRefuse(t, dir, "a.json", core.ErrTooLarge.Error())
+	})
+
+	t.Run("bytes of all files", func(t *testing.T) {
+		dir := two(t)
+		total := fileSize(t, filepath.Join(dir, "a.json")) + fileSize(t, filepath.Join(dir, "b.json"))
+		bound(t, &maxTotalBytes, total)
+		mustLoad(t, dir, 2)
+		bound(t, &maxTotalBytes, total-1)
+		mustRefuse(t, dir, "모두 합쳐", "바이트")
+	})
+
+	t.Run("findings of one result", func(t *testing.T) {
+		dir := two(t)
+		bound(t, &maxResultFindings, 2)
+		mustLoad(t, dir, 2)
+		bound(t, &maxResultFindings, 1)
+		mustRefuse(t, dir, "a.json", "b.json", "2개를 읽지 못했어요")
+	})
+
+	t.Run("findings of all results", func(t *testing.T) {
+		dir := two(t)
+		bound(t, &maxTotalFindings, 4)
+		mustLoad(t, dir, 2)
+		bound(t, &maxTotalFindings, 3)
+		mustRefuse(t, dir, "모두 합쳐", "3개")
+	})
+
+	t.Run("a link named like a result", func(t *testing.T) {
+		dir := two(t)
+		target := filepath.Join(t.TempDir(), "elsewhere.json")
+		store(t, filepath.Dir(target), "elsewhere.json", run(t, "gamma"))
+		if err := os.Symlink(target, filepath.Join(dir, "c.json")); err != nil {
+			t.Skipf("cannot make a symbolic link here (privilege?): %v", err)
+		}
+		mustRefuse(t, dir, "c.json", "not a regular file")
+	})
+
+	t.Run("a junction named like a result", func(t *testing.T) {
+		if runtime.GOOS != "windows" {
+			t.Skip("junctions exist on Windows only")
+		}
+		dir := two(t)
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.Join(dir, "c.json"), t.TempDir()).CombinedOutput(); err != nil {
+			t.Fatalf("mklink /J: %v\n%s", err, out)
+		}
+		mustRefuse(t, dir, "c.json", "not a regular file")
+	})
 }

@@ -90,8 +90,8 @@ func chooseConfig(p placement) (*configChoice, error) {
 }
 
 // choosePolicyDir returns the folder the files of the configuration are read from, and whether it was made
-// for this run (and has to be removed afterwards). It is never empty: engine.Runner would take an empty one for
-// the examined tree.
+// for this run (and has to be removed afterwards). It is never empty: an empty folder of our own is clearer
+// than none, and keeps working should the engine's handling of an empty PolicyDir ever change.
 func choosePolicyDir(p placement, c *configChoice) (dir string, temporary bool, err error) {
 	switch {
 	case p.policyFlag != "":

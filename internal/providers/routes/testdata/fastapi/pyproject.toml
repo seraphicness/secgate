@@ -1,0 +1,4 @@
+[project]
+name = "sample-fastapi"
+description = "Django-free sample service"
+dependencies = ["fastapi[standard]>=0.115", "uvicorn"]

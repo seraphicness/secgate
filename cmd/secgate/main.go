@@ -33,8 +33,8 @@
 //     says that the built-in defaults are meant, --trust-tree-config that the tree's own file is.
 //   - reads the files the configuration refers to (baseline, attestations) from the policy folder: --policy-dir,
 //     else the folder of the configuration file, else a new empty folder. It never is the tree, never lies in
-//     it and never contains it, unless --trust-tree-config is given. (engine.Runner takes an empty PolicyDir for
-//     the examined tree; this command never leaves it empty.)
+//     it and never contains it, unless --trust-tree-config is given. (engine.Runner leaves an empty PolicyDir
+//     empty and never takes the tree for it; this command still always names a folder.)
 //   - writes into --out, which must not exist or be an empty folder, and must not lie in the tree unless
 //     --allow-out-in-tree is given. Files are created, never overwritten.
 //

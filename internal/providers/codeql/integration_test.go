@@ -1,52 +1,23 @@
 package codeql
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/seraphicness/secgate/internal/core"
-	"github.com/seraphicness/secgate/internal/engine"
 	"github.com/seraphicness/secgate/internal/providers/ptest"
 	"github.com/seraphicness/secgate/internal/toolchain"
 )
 
-// Integration tests run the real CodeQL through the engine. They need SECGATE_INTEGRATION=1 and, until the
-// toolchain can pin the bundle, SECGATE_CODEQL_BUNDLE: the "codeql" directory of an unpacked
-// codeql-bundle-v2.27.7, verified by hand against the checksum the release publishes. They take minutes each.
-// The JavaScript parts need node on PATH.
+// Integration tests run the real CodeQL through the engine. They need SECGATE_INTEGRATION=1; the toolchain
+// downloads the pinned bundle (about 0.7 GB) into the cache on first use (SECGATE_CACHE_DIR) and unpacks it
+// once per test binary. They take minutes each. The JavaScript parts need node on PATH.
 
 func useBundle(t *testing.T) {
 	t.Helper()
 	ptest.Integration(t)
-	dir := os.Getenv("SECGATE_CODEQL_BUNDLE")
-	if dir == "" {
-		t.Skip("set SECGATE_CODEQL_BUNDLE to the codeql directory of a verified bundle")
-	}
-	exe := filepath.Join(dir, "codeql")
-	if runtime.GOOS == "windows" {
-		exe += ".exe"
-	}
-	f, err := os.Open(exe)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := sha256.New()
-	_, err = io.Copy(h, f)
-	f.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
-	tool := &toolchain.Tool{Name: toolName, Version: "2.27.7", Path: exe, SHA256: hex.EncodeToString(h.Sum(nil)), Source: "codeql-bundle-v2.27.7"}
-	old := locateTool
-	t.Cleanup(func() { locateTool = old })
-	locateTool = func(context.Context, *engine.Env) (*toolchain.Tool, error) { return tool, nil }
 	if _, err := toolchain.LookHost("node"); err != nil {
 		t.Skip("node is not on PATH")
 	}
@@ -120,7 +91,7 @@ func TestIntegrationVulnerableTree(t *testing.T) {
 	for _, n := range res.Notes {
 		held = held || strings.Contains(n, "qlpack.yml")
 	}
-	if !held || res.Tool == nil || res.Tool.Name != toolName {
+	if !held || res.Tool == nil || res.Tool.Name != toolName || res.Tool.Version != "2.27.7" {
 		t.Errorf("notes %v tool %+v", res.Notes, res.Tool)
 	}
 }

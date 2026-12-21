@@ -1,9 +1,11 @@
 // Package toolchain obtains the external tools secgate runs and runs them with as little trust as possible.
 //
 // What it guarantees:
-//   - only builds listed in internal/pins run, and each is checked against its SHA-256 before every run;
+//   - only builds listed in internal/pins run — or, for a tool that is a whole directory (CodeQL), in the
+//     bundle list of bundle.go — and each is checked against its SHA-256 before every run;
 //   - nothing is trusted because it sits in a cache: a cached download is hashed again each time it is used,
-//     and the executable is unpacked into a private directory that lives only as long as this process;
+//     and the executable is unpacked into a private directory that lives only as long as this process. A
+//     bundle's every file is hashed while it is unpacked and the whole tree is checked again before every run;
 //   - a tool gets a short allowlist of environment variables — no cloud, deploy or CI credentials — and a
 //     throw-away home directory, so it cannot read the user's tokens or configuration;
 //   - no shell is involved anywhere: arguments are passed as an array.
@@ -46,6 +48,8 @@ type Options struct {
 	Logf func(format string, args ...any)
 	// Platform overrides the platform assets are chosen for (tests only).
 	Platform string
+	// Bundles overrides the compiled-in bundle pins (tests only).
+	Bundles map[string]Bundle
 }
 
 // Toolchain installs and runs pinned tools.
@@ -72,6 +76,8 @@ type Tool struct {
 	SHA256  string // of the executable itself
 	// Source says where the executable came from, for the audit trail: the pinned release file name.
 	Source string
+	// tree, for a bundle, records every file unpacked beside the executable; verify checks them all.
+	tree *tree
 }
 
 // Limits on what is downloaded and unpacked. Generous for real tools, small enough to stop a decompression bomb.
@@ -226,8 +232,14 @@ func (t *Toolchain) Binary(ctx context.Context, name string) (*Tool, error) {
 	return tool, nil
 }
 
-// verify checks that the executable is still the one that was unpacked. It runs before every execution.
+// verify checks that the executable is still the one that was unpacked — for a bundle, that the whole tree
+// is. It runs before every execution.
 func (tool *Tool) verify() error {
+	if tool.tree != nil {
+		if err := tool.tree.verify(tool.Name); err != nil {
+			return err
+		}
+	}
 	sum, err := hashFile(tool.Path)
 	if err != nil {
 		return fmt.Errorf("%s 실행 파일을 읽지 못했어요: %w", tool.Name, err)

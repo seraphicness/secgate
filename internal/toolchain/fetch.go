@@ -16,6 +16,11 @@ import (
 // fetch returns the path of the pinned release file, taken from the cache or downloaded. Either way the file's
 // SHA-256 has just been compared with the pin when fetch returns.
 func (t *Toolchain) fetch(ctx context.Context, name string, pin pins.Binary, asset pins.Asset) (string, error) {
+	return t.fetchWith(ctx, t.client, name, pin, asset, maxDownloadBytes)
+}
+
+// fetchWith is fetch with the HTTP client and the size bound of the caller: a bundle is larger than any binary.
+func (t *Toolchain) fetchWith(ctx context.Context, client *http.Client, name string, pin pins.Binary, asset pins.Asset, max int64) (string, error) {
 	dir := filepath.Join(t.opts.CacheDir, "downloads", name, pin.Version)
 	path := filepath.Join(dir, asset.File)
 
@@ -43,7 +48,7 @@ func (t *Toolchain) fetch(ctx context.Context, name string, pin pins.Binary, ass
 		return "", err
 	}
 	req.Header.Set("User-Agent", "secgate")
-	resp, err := t.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("%s 를 내려받지 못했어요: %w", asset.File, err)
 	}
@@ -58,15 +63,15 @@ func (t *Toolchain) fetch(ctx context.Context, name string, pin pins.Binary, ass
 	}
 	defer os.Remove(tmp.Name()) // a no-op after the rename below
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(resp.Body, maxDownloadBytes+1))
+	n, err := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(resp.Body, max+1))
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		return "", fmt.Errorf("%s 를 내려받다가 끊겼어요: %w", asset.File, err)
 	}
-	if n > maxDownloadBytes {
-		return "", fmt.Errorf("%s 가 허용 크기(%d MB)를 넘어요", asset.File, maxDownloadBytes>>20)
+	if n > max {
+		return "", fmt.Errorf("%s 가 허용 크기(%d MB)를 넘어요", asset.File, max>>20)
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != asset.SHA256 {
 		// Never keep, unpack or run a file that fails the check.

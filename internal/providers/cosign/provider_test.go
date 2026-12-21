@@ -409,6 +409,19 @@ func TestPrivateKeyIsRefused(t *testing.T) {
 	ptest.MustFail(t, runOne(t, provider{run: f.run}, t.TempDir(), policy, cfgKey(""), image(refA)), "PUBLIC KEY")
 }
 
+// TestKeyNeedsPolicyFolder: without a policy folder a key is not looked for in the tree (or anywhere), and
+// cosign does not run.
+func TestKeyNeedsPolicyFolder(t *testing.T) {
+	root := policyWithKey(t) // the tree holds the key under the same name
+	f := &fake{answer: func([]string) *toolchain.Output { return ok(claimsFor(digestA)) }}
+	ptest.MustFail(t, runOne(t, provider{run: f.run}, root, "", cfgKey(""), image(refA)), "정책 폴더가 정해지지 않았어요")
+	if len(f.calls) != 0 {
+		t.Fatalf("cosign ran without a policy folder: %d calls", len(f.calls))
+	}
+	// Control: the same folder given as the policy folder is read.
+	ptest.MustBeClean(t, runOne(t, provider{run: f.run}, t.TempDir(), root, cfgKey(""), image(refA)))
+}
+
 func TestOneResultPerImage(t *testing.T) {
 	f := &fake{answer: func(args []string) *toolchain.Output {
 		if strings.HasSuffix(last(args), digestB) {

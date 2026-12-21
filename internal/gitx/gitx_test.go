@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -334,6 +335,32 @@ func TestCheckoutOwnedBySomeoneElse(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "safe.directory") {
 		t.Errorf("the error should say how to allow the repository: %v", err)
+	}
+}
+
+// TestCheckoutOwnedBySomeoneElseThroughJunction: the examined directory named through a Windows junction is
+// still accepted (filepath.EvalSymlinks leaves the junction as it is; the spelling as given is what Git needs).
+func TestCheckoutOwnedBySomeoneElseThroughJunction(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("junctions exist on Windows only")
+	}
+	dir := newRepo(t)
+	link := filepath.Join(t.TempDir(), "j")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, dir).CombinedOutput(); err != nil {
+		t.Fatalf("mklink /J: %v\n%s", err, out)
+	}
+	testEnv = map[string]string{
+		"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1",
+		"GIT_CONFIG_GLOBAL":               nullDevice,
+		"GIT_CONFIG_NOSYSTEM":             "1",
+	}
+	t.Cleanup(func() { testEnv = nil })
+	r, err := Open(context.Background(), tools(t), link)
+	if err != nil {
+		t.Fatalf("the examined directory named through a junction must be accepted: %v", err)
+	}
+	if n, err := r.CommitCount(context.Background()); err != nil || n != 2 {
+		t.Errorf("CommitCount = %d, %v", n, err)
 	}
 }
 

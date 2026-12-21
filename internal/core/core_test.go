@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -350,6 +351,31 @@ func TestResultFileRoundTripAndSchemaGuard(t *testing.T) {
 		if _, err := ReadResult(bad); err == nil {
 			t.Errorf("%s: ReadResult accepted it", name)
 		}
+	}
+}
+
+// TestReadRegular: a result is read only from a regular file within the bound.
+func TestReadRegular(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "r.json")
+	if err := os.WriteFile(file, []byte("12345"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := ReadRegular(file, 5); err != nil || string(data) != "12345" {
+		t.Fatalf("control: %q, %v", data, err)
+	}
+	if _, err := ReadRegular(file, 4); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("a file above the bound: %v", err)
+	}
+	if _, err := ReadRegular(dir, 1<<20); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("a folder: %v", err)
+	}
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink(file, link); err != nil {
+		t.Skipf("cannot make a symbolic link here (privilege?): %v", err)
+	}
+	if _, err := ReadRegular(link, 1<<20); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("a link: %v", err)
 	}
 }
 

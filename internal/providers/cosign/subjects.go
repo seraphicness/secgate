@@ -170,6 +170,9 @@ func (t *tree) readDir(rel string) ([]fs.DirEntry, error) {
 // readPolicyFile reads a file of the policy directory (a public key, a trusted root), confined to it and
 // bounded. The policy directory is trusted, but a mistake there must still not read outside it.
 func readPolicyFile(dir, rel string, max int64) ([]byte, error) {
+	if dir == "" {
+		return nil, errors.New("정책 폴더가 정해지지 않았어요")
+	}
 	t, err := openTree(dir)
 	if err != nil {
 		return nil, err

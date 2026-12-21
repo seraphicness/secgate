@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -236,12 +237,61 @@ func (r *Result) WriteFile(path string) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// ReadResult loads and validates a result file. Unknown schemas are refused rather than guessed at.
+// MaxResultBytes bounds the size of a result file ReadResult accepts. It is far above what a run writes (a
+// provider that reports a hundred thousand findings stays below it) and keeps a planted or broken file from
+// exhausting memory.
+const MaxResultBytes = 128 << 20
+
+// ErrTooLarge is returned (wrapped) by ReadRegular for a file above its bound.
+var ErrTooLarge = errors.New("file is too large")
+
+// ReadResult loads and validates a result file of at most MaxResultBytes. Unknown schemas are refused rather
+// than guessed at; a link, a folder or a device is refused rather than followed.
 func ReadResult(path string) (*Result, error) {
-	data, err := os.ReadFile(path)
+	data, err := ReadRegular(path, MaxResultBytes)
 	if err != nil {
 		return nil, err
 	}
+	return ParseResult(path, data)
+}
+
+// ReadRegular reads path, which has to be a regular file — not a symbolic link, a junction, a folder or a
+// device — of at most max bytes. A file that is replaced between the check and the read is refused.
+func ReadRegular(path string, max int64) ([]byte, error) {
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s: not a regular file (%s)", path, before.Mode().Type())
+	}
+	if before.Size() > max {
+		return nil, fmt.Errorf("%s: %w (%d bytes, at most %d)", path, ErrTooLarge, before.Size(), max)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !os.SameFile(before, opened) || !opened.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s: the file changed while it was being read", path)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if int64(len(data)) > max {
+		return nil, fmt.Errorf("%s: %w (more than %d bytes)", path, ErrTooLarge, max)
+	}
+	return data, nil
+}
+
+// ParseResult validates the content of a result file; path names it in errors.
+func ParseResult(path string, data []byte) (*Result, error) {
 	var r Result
 	if err := json.Unmarshal(data, &r); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

@@ -77,13 +77,15 @@ func Clean(t *testing.T) string {
 }
 
 // Run executes one provider on root through the real engine and returns its result. cfg is the text of a
-// configuration file ("" for the defaults).
+// configuration file ("" for the defaults). The tree itself is named as the policy folder, so that a test can
+// keep its rules beside the fixture; the engine never does this on its own (see RunWithPolicy).
 func Run(t *testing.T, p engine.Provider, root, cfg string) *core.Result {
 	t.Helper()
-	return RunWithPolicy(t, p, root, "", cfg)
+	return RunWithPolicy(t, p, root, root, cfg)
 }
 
-// RunWithPolicy is Run with the policy folder given ("" for the engine's default).
+// RunWithPolicy is Run with the policy folder given. "" means no policy folder at all: the engine does not
+// fall back to the tree, and a provider that needs a policy file has to fail.
 func RunWithPolicy(t *testing.T, p engine.Provider, root, policyDir, cfg string) *core.Result {
 	t.Helper()
 	if cfg == "" {

@@ -1,0 +1,24 @@
+# Weekly dependency updates. A new release must be at least a week old before it is proposed (cooldown), so that
+# a compromised release has time to be noticed and pulled before it reaches this repository.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: cargo
+    directory: /plugins
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

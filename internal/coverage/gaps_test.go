@@ -152,10 +152,15 @@ func TestKnownGaps(t *testing.T) {
 		const cfg = enforced + "  attestations: policy/attestations.yml\n"
 		tree := t.TempDir()
 		writePolicy(t, tree, "policy/attestations.yml", apiAttestations("verified"))
-		// The engine is given no policy folder and falls back to the examined tree: the tree attests itself.
-		res := engineRun(t, cfg, tree, "", apiSource, engine.Selection{})
+		// The caller names the examined tree as the policy folder: the tree attests itself.
+		res := engineRun(t, cfg, tree, tree, apiSource, engine.Selection{})
 		if res.Status != core.StatusOK || statusOf(res, "coverage.evidence") != core.CheckPass || len(res.Findings) != 0 {
 			t.Fatalf("the limit is gone: status %s (%s), %d findings", res.Status, res.Reason, len(res.Findings))
+		}
+		// Control: given no policy folder, the engine does not fall back to the tree; the file cannot be read.
+		res = engineRun(t, cfg, tree, "", apiSource, engine.Selection{})
+		if res.Status != core.StatusError || !strings.Contains(res.Reason, "정책 폴더가 정해지지 않았어요") {
+			t.Fatalf("the control (no policy folder): status %s (%s)", res.Status, res.Reason)
 		}
 		// Control: given a policy folder, the file of the tree has no effect.
 		baseCopy := t.TempDir()

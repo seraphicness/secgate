@@ -84,6 +84,11 @@ var homeEnv = []string{
 	"TMPDIR", "TEMP", "TMP",
 }
 
+// neverInherited are variables no program gets from secgate's own environment, even when Cmd.PassEnv names
+// them: every Java virtual machine reads them and they can load an agent or change the class path of any Java
+// program, CodeQL among them. A provider that needs one sets it itself in Cmd.Env.
+var neverInherited = map[string]bool{"JAVA_TOOL_OPTIONS": true, "_JAVA_OPTIONS": true, "JDK_JAVA_OPTIONS": true}
+
 // Run executes a pinned tool in isolation: checked against its hash, a throw-away home, an allowlisted environment.
 func (t *Toolchain) Run(ctx context.Context, tool *Tool, c Cmd) (*Output, error) {
 	if err := tool.verify(); err != nil {
@@ -137,7 +142,9 @@ const deadEnd = "127.0.0.1:1"
 //   - PATH is an empty directory, so the tool cannot start git, hg or anything else the input names;
 //   - every proxy variable points at a closed local port, so a connection that honours proxies fails at once;
 //   - no certificate authority is trusted, where the platform takes its list from SSL_CERT_FILE (Linux, BSD);
-//   - the cloud metadata services, where a program can pick up the credentials of the machine, are unreachable.
+//   - the cloud metadata services, where a program can pick up the credentials of the machine, are unreachable;
+//   - like every tool, it never sees the machine's JAVA_TOOL_OPTIONS, _JAVA_OPTIONS or JDK_JAVA_OPTIONS (see
+//     neverInherited).
 //
 // This is a barrier, not a sandbox: the program can still open a socket of its own accord, and a Go program
 // does not use a proxy for a loopback address. Give the result as Cmd.Env.
@@ -208,6 +215,9 @@ func (t *Toolchain) environment(c Cmd, realHome bool) map[string]string {
 	}
 	pass = append(pass, c.PassEnv...)
 	for _, name := range pass {
+		if neverInherited[strings.ToUpper(name)] {
+			continue
+		}
 		if v, ok := os.LookupEnv(name); ok {
 			env[name] = v
 			// A proxy address may carry a password; keep it out of any error text.

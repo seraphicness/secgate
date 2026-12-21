@@ -148,6 +148,9 @@ func TestConfiguredRulesReachSemgrep(t *testing.T) {
 	if len(ruleFiles) != 2 || ruleFiles["r0000.yaml"] != oneRule || !strings.Contains(ruleFiles["canary.yaml"], canaryRuleID) {
 		t.Errorf("rule folder: %v", ruleFiles)
 	}
+	// Without a policy folder the configured rules are not looked for in the tree: the run fails.
+	ptest.MustFail(t, ptest.RunWithPolicy(t, New(), root, "", "version: 1\nproviders:\n  semgrep:\n    builtin: false\n    rules: [policy/mine.yaml]\n"),
+		"정책 폴더가 정해지지 않았어요")
 }
 
 func FuzzRuleIDs(f *testing.F) {

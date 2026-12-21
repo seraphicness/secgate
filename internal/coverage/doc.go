@@ -106,11 +106,13 @@
 //     outcomes of the others stand. Only a check with no outcome at all is missing.
 //   - Results of providers that are not described: they are named in a note and are evidence for nothing.
 //   - Whether the policy folder really is the copy from the base branch. The attestations are read from the
-//     folder the caller names; a caller that names the examined tree lets the tree attest itself (the engine
-//     does so when no policy folder is given to it).
-//   - Whether the judgement is asked for at all. With "providers.coverage.enabled: false" or "--skip coverage"
-//     the engine records a skipped result without calling this package, also when coverage.enforce is on; the
-//     gate has to count that as a failure (policy.required).
+//     folder the caller names; a caller that names the examined tree lets the tree attest itself. (The engine
+//     never takes the tree on its own: given no policy folder, the attestations file cannot be read and the
+//     run ends in an error.)
+//   - Whether the judgement is asked for at all. secgate scan always runs it last (it cannot be chosen with
+//     --only or --skip, and providers.coverage is refused); a caller that runs the providers without the
+//     command line and never calls this package has no judgement, and the gate has to count a missing
+//     coverage result as a failure (policy.required).
 //   - Whether a data file says what the standard says. This package checks the structure of a data file; that
 //     the text is the published one rests on the digests pinned in the standards package and on the generator
 //     described in its README.md.

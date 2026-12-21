@@ -2,6 +2,7 @@ package codeql
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +21,13 @@ import (
 func cfg(body string) string { return "version: 1\nproviders:\n  codeql:\n" + body }
 
 func TestNoLicenseIsSwitchedOff(t *testing.T) {
+	// Without a licence declaration CodeQL is not even obtained.
+	old := locateTool
+	t.Cleanup(func() { locateTool = old })
+	locateTool = func(context.Context, *engine.Env) (*toolchain.Tool, error) {
+		t.Error("CodeQL was obtained without a licence declaration")
+		return nil, errors.New("no")
+	}
 	root := t.TempDir()
 	ptest.WriteFile(t, root, "a.js", "x()\n")
 	res := ptest.Run(t, New(), root, "")
@@ -46,11 +54,21 @@ func TestNotApplicableWithoutSource(t *testing.T) {
 	}
 }
 
-// Until the toolchain can pin a bundle, a run with a licence fails closed.
-func TestUnpinnedCodeQLFails(t *testing.T) {
-	root := t.TempDir()
-	ptest.WriteFile(t, root, "a.js", "x()\n")
-	ptest.MustFail(t, ptest.Run(t, New(), root, cfg("    license: research\n")), "codeql")
+// CodeQL comes from the toolchain's pinned bundle. Offline with an empty cache that fails without a download,
+// and the error names the pinned release.
+func TestCodeQLComesFromThePinnedBundle(t *testing.T) {
+	tc, err := toolchain.New(toolchain.Options{CacheDir: t.TempDir(), Offline: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tc.Close()
+	_, err = locateTool(context.Background(), &engine.Env{Tools: tc})
+	if err == nil || !strings.Contains(err.Error(), "2.27.7") || !strings.Contains(err.Error(), "오프라인") {
+		t.Fatalf("want the offline error for the pinned bundle, got %v", err)
+	}
+	if _, ok := toolchain.Bundles()[toolName]; !ok {
+		t.Fatal("codeql is not in the bundle list")
+	}
 }
 
 // A launcher without the rest of the bundle is refused before anything runs.

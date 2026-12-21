@@ -43,7 +43,9 @@
 //     supported.
 //  4. CodeQL runs sealed (toolchain.Sealed): a throw-away home, no credentials, PATH an empty directory, every
 //     proxy variable at a closed local port, JAVA_TOOL_OPTIONS sending every Java connection there too, and
-//     CODEQL_PROXY_HOST/PORT likewise. Measured with 2.27.7, under these conditions:
+//     CODEQL_PROXY_HOST/PORT likewise. The machine's own JAVA_TOOL_OPTIONS, _JAVA_OPTIONS and JDK_JAVA_OPTIONS,
+//     which could load an agent into CodeQL's Java runtime, never reach it (the toolchain withholds them from
+//     every tool). Measured with 2.27.7, under these conditions:
 //     - Java (none) asks Maven Central for dependency jars of its own accord; Java does not read *_PROXY. With
 //     JAVA_TOOL_OPTIONS every connection went to the proxy address and none left the machine. The jars
 //     are then missing: the analysis is poorer, and CodeQL says so (a gap, below).
@@ -120,11 +122,14 @@
 // # Obtaining CodeQL
 //
 // CodeQL is distributed as a bundle: a directory of some 1.3 GB (the launcher, a Java runtime, extractors and
-// query packs), not one executable. The toolchain can pin and unpack only single executables today, so
-// the provider asks it for "codeql" (locateTool) and refuses a launcher that has no distribution beside it.
-// Until the toolchain can pin a bundle, a run is therefore an error, and the tests point locateTool at a
-// bundle verified by hand (SECGATE_CODEQL_BUNDLE). Only the launcher's hash is checked before each run;
-// the rest of the bundle is not.
+// query packs; 3.1 GB on macOS), not one executable. The toolchain pins it like any tool — the release
+// codeql-bundle-v2.27.7 of github/codeql-action, one SHA-256 per platform (toolchain.Bundles) — downloads it
+// once into the cache, hashes the release file before every use and unpacks it into the run's private
+// directory, refusing links, paths outside the bundle and anything beyond its size bounds. Every unpacked file
+// is hashed, and before every CodeQL command the whole tree is compared with that record: a file added,
+// removed or changed stops the run. The provider asks for it with locateTool and checks that the launcher sits
+// in a CodeQL distribution. Unpacking takes a minute or two at the start of each run; a run in offline mode
+// needs the release file in the cache already.
 //
 // # What this provider does not examine
 //
@@ -143,7 +148,6 @@
 //     to have worked beyond CodeQL's own report;
 //   - C/C++ in build mode "none" when several files define the same function (several programs with a main
 //     in one tree): measured with 2.27.7, a weakness in such a main was not reported (see canary.go);
-//   - the bundle beyond the launcher is not hash-checked before a run;
 //   - the licence declaration is not verified.
 package codeql
 
@@ -165,15 +169,16 @@ import (
 // ID is the provider's name in configuration and results.
 const ID = "codeql"
 
-// toolName is the name of CodeQL in the pin list.
+// toolName is the name of CodeQL in the toolchain's bundle list.
 const toolName = "codeql"
 
 // errNoLicense is returned by settings.normalize when no licence is declared.
 var errNoLicense = errors.New("providers.codeql.license 가 없어요")
 
-// locateTool finds the pinned CodeQL launcher. A variable only so that tests can point it at a bundle.
+// locateTool returns the launcher of the pinned CodeQL bundle, unpacked and verified. A variable only so that
+// unit tests can run the provider without the bundle.
 var locateTool = func(ctx context.Context, env *engine.Env) (*toolchain.Tool, error) {
-	return env.Tools.Binary(ctx, toolName)
+	return env.Tools.Bundle(ctx, toolName)
 }
 
 type provider struct{}
@@ -273,12 +278,12 @@ func (provider) Run(ctx context.Context, env *engine.Env) (*core.Result, error) 
 }
 
 // hasDistribution checks that the launcher sits in a CodeQL distribution: CodeQL needs the rest of the bundle
-// beside it. The toolchain, which unpacks one executable, cannot provide that yet.
+// beside it. The pinned bundle has it; the check guards against a pin that names something else.
 func hasDistribution(launcher string) error {
 	dir := filepath.Dir(launcher)
 	for _, part := range []string{"tools/codeql.jar", "qlpacks", "javascript/codeql-extractor.yml"} {
 		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(part))); err != nil {
-			return fmt.Errorf("CodeQL 실행 파일 옆에 CodeQL 배포본(%s)이 없어요. secgate 의 도구 관리(toolchain)가 아직 CodeQL 번들 전체를 고정·설치하지 못해요", part)
+			return fmt.Errorf("CodeQL 실행 파일 옆에 CodeQL 배포본(%s)이 없어요. 고정된 CodeQL 묶음이 아닌 것 같아요", part)
 		}
 	}
 	return nil

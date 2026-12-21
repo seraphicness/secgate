@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/seraphicness/secgate/internal/config"
 	"github.com/seraphicness/secgate/internal/core"
@@ -166,7 +169,7 @@ func TestRunSettlesFindingsAndChecks(t *testing.T) {
 			res := core.NewResult("demo", core.StageSource)
 			f := finding("sast.code", "rule-1", `backend\api\src\main.rs`)
 			f.Evidence = "Authorization: Bearer abcDEF123456789xyz and my-registered-secret"
-			f.Title = "session: cookie without Secure flag"
+			f.Title = "cookie without Secure flag, sent with token=unregistered-value-1"
 			f.Kind = "" // filled from the check
 			res.Add(f)
 			res.SetCheck("iac.misconfig", core.CheckNotApplicable, "IaC 파일이 없어요")
@@ -200,8 +203,9 @@ func TestRunSettlesFindingsAndChecks(t *testing.T) {
 	if strings.Contains(f.Evidence, "abcDEF123456789xyz") || strings.Contains(f.Evidence, "my-registered-secret") {
 		t.Errorf("evidence was not masked: %q", f.Evidence)
 	}
-	if f.Title != "session: cookie without Secure flag" {
-		t.Errorf("an ordinary title was mangled: %q", f.Title)
+	// The title is masked like the rest of the free text: a provider may have taken it from tool output.
+	if f.Title != "cookie without Secure flag, sent with token=[redacted]" {
+		t.Errorf("title = %q, want the credential masked and the prose kept", f.Title)
 	}
 	if strings.Contains(strings.Join(res.Notes, " "), "my-registered-secret") {
 		t.Errorf("notes were not masked: %v", res.Notes)
@@ -548,4 +552,138 @@ func TestLoggerMasksEveryLine(t *testing.T) {
 	var nilLog *Logger
 	nilLog.Infof("must not crash")
 	nilLog.With("x").Warnf("must not crash")
+}
+
+// TestPolicyDirIsNeverTheTree: an empty PolicyDir reaches the provider empty; the engine does not put the
+// examined tree (or anything else) in its place. A given one is passed on as it is.
+func TestPolicyDirIsNeverTheTree(t *testing.T) {
+	var got []string
+	p := &fake{info: info("demo", core.StageSource), run: func(_ context.Context, env *Env) (*core.Result, error) {
+		got = append(got, env.PolicyDir)
+		return core.NewResult("demo", core.StageSource), nil
+	}}
+	h := newHarness(t, "", p)
+	h.run(Selection{})
+	policy := t.TempDir()
+	h.runner.PolicyDir = policy
+	h.runner.OutDir = t.TempDir()
+	h.run(Selection{})
+	if len(got) != 2 || got[0] != "" || got[1] != policy {
+		t.Fatalf("policy folders seen by the provider: %q (root %q)", got, h.runner.Root)
+	}
+}
+
+// TestLoggerNeutralizes: what a provider passes on from a tool cannot drive the terminal or forge a line.
+func TestLoggerNeutralizes(t *testing.T) {
+	var buf bytes.Buffer
+	red := redact.New()
+	red.Add("hunter2-hunter2")
+	log := NewLogger(&buf, red, false)
+	log.With("tool\x1b[2J").Infof("%s", "red \x1b[31mtext\x1b[0m, title \x1b]0;pwned\x07, csi \u009b2J, "+
+		"over\rwrite, back\bspace, nul\x00, del\x7f, bidi \u202egnp.exe\u202c \u2066x\u2069 \u200f\u061c, "+
+		"zero\u200bwidth \ufeffbom, soft\u00adhyphen, line\u2028para\u2029end, bad \xff\xfe byte, tab\tkept, "+
+		"C:\\Users\\x, 한글 그대로, masked hunter2-hunter2\r\n[engine] forged line\r\n")
+	out := buf.String()
+	if strings.Contains(out, "hunter2") {
+		t.Fatalf("log leaked a credential: %q", out)
+	}
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(lines) != 2 || !strings.HasSuffix(lines[0], "masked [redacted]") || !strings.HasPrefix(lines[1], `[tool\x1b[2J] [engine] forged line`) {
+		t.Fatalf("lines = %q", lines)
+	}
+	for _, r := range out {
+		if r == '\n' || r == '\t' {
+			continue
+		}
+		if r == utf8.RuneError || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' {
+			t.Fatalf("raw %U reached the log: %q", r, out)
+		}
+	}
+	for _, want := range []string{
+		`[tool\x1b[2J] red \x1b[31mtext\x1b[0m`, `\x1b]0;pwned\x07`, `csi \u{009B}2J`, `over\rwrite`, `back\x08space`,
+		`nul\x00`, `del\x7f`, `bidi \u{202E}gnp.exe\u{202C} \u{2066}x\u{2069} \u{200F}\u{061C}`, `zero\u{200B}width \u{FEFF}bom`,
+		`soft\u{00AD}hyphen`, `line\u{2028}para\u{2029}end`, `bad \xff\xfe byte`, "tab\tkept", `C:\Users\x`, "한글 그대로",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("log lacks %q:\n%s", want, out)
+		}
+	}
+	// Control: plain text is written as it is.
+	if got := Neutralize("plain text, 한글, C:\\x\tend"); got != "plain text, 한글, C:\\x\tend" {
+		t.Errorf("plain text changed: %q", got)
+	}
+}
+
+// TestRunMasksEveryTextField: every text field of a finding, and the statistics of a result, go
+// through the redactor. Free text and the URL are masked fully (also an unregistered credential after a word
+// like "password"), identifiers for registered values and credential shapes.
+func TestRunMasksEveryTextField(t *testing.T) {
+	const reg = "my-registered-secret"
+	const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl"
+	p := &fake{
+		info: info("demo", core.StageSource),
+		run: func(_ context.Context, _ *Env) (*core.Result, error) {
+			res := core.NewResult("demo", core.StageSource)
+			res.Stats = map[string]any{
+				"plain":  "password: unregistered-1",
+				"nested": map[string]any{"k-" + reg: []any{"x " + reg, 3}},
+				"list":   []string{jwt},
+				"counts": map[string]int{reg: 2},
+				"struct": struct{ Note string }{"secret=unregistered-2"},
+				"n":      7,
+			}
+			f := finding("demo.demo", "rule-"+reg, "src/"+reg+".go")
+			f.Title = "password: unregistered-3 and " + reg
+			f.Remediation = "rotate api_key=unregistered-4 and " + jwt
+			f.Description = "token: unregistered-5"
+			f.Evidence = "Authorization: Bearer unregistered-6abcdef"
+			f.Location.URL = "https://example.invalid/a?session=unregistered-7&x=" + reg
+			f.Location.Resource, f.Location.Package, f.Location.Version = "res-"+reg, "pkg-"+reg, "1-"+reg
+			f.Location.Fixed, f.Location.Image, f.Location.Param = "2-"+reg, "img/"+reg, "p-"+reg
+			f.Location.Method = "M-" + reg
+			f.Aliases, f.Refs, f.CWE, f.Controls = []string{"a-" + reg}, []string{"https://r/" + jwt}, []string{"CWE-" + reg}, []string{"c-" + reg}
+			f.Anchor = "anchor-" + reg
+			res.Add(f)
+			return res, nil
+		},
+	}
+	h := newHarness(t, "", p)
+	h.red.Add(reg)
+	res := h.run(Selection{})[0]
+	if res.Status != core.StatusOK || len(res.Findings) != 1 {
+		t.Fatalf("status %s (%s), %d findings", res.Status, res.Reason, len(res.Findings))
+	}
+	data, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leaked := range []string{reg, jwt, "unregistered-1", "unregistered-2", "unregistered-3", "unregistered-4",
+		"unregistered-5", "unregistered-6", "unregistered-7"} {
+		if strings.Contains(string(data), leaked) {
+			t.Errorf("%q reached the result:\n%s", leaked, data)
+		}
+	}
+	// Control: prose and numbers stay.
+	f := res.Findings[0]
+	if !strings.HasPrefix(f.Title, "password: [redacted] and ") || res.Stats["n"] != 7 || res.Stats["counts"].(map[string]int)[redact.Mask] != 2 {
+		t.Errorf("title %q, stats %v", f.Title, res.Stats)
+	}
+}
+
+// TestRunMasksAfterNormalizing: the title's whitespace is folded when the finding is normalized, which can
+// join a registered value the first pass saw apart.
+func TestRunMasksAfterNormalizing(t *testing.T) {
+	p := &fake{info: info("demo", core.StageSource), run: func(context.Context, *Env) (*core.Result, error) {
+		res := core.NewResult("demo", core.StageSource)
+		f := finding("demo.demo", "r1", "a.go")
+		f.Title = "found correct \n\t horse battery here"
+		res.Add(f)
+		return res, nil
+	}}
+	h := newHarness(t, "", p)
+	h.red.Add("correct horse battery")
+	res := h.run(Selection{})[0]
+	if len(res.Findings) != 1 || res.Findings[0].Title != "found "+redact.Mask+" here" {
+		t.Fatalf("findings %+v", res.Findings)
+	}
 }

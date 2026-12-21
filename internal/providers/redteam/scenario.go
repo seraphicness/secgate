@@ -24,6 +24,7 @@ import (
 
 	"github.com/seraphicness/secgate/internal/core"
 	"github.com/seraphicness/secgate/internal/engine"
+	"github.com/seraphicness/secgate/internal/fsx"
 	"github.com/seraphicness/secgate/internal/script"
 	"github.com/seraphicness/secgate/internal/testenv"
 )
@@ -108,22 +109,9 @@ func readBounded(root *os.Root, name string) ([]byte, error) {
 	return b, nil
 }
 
-// within reports whether dir lies inside root (after resolving links).
-func within(root, dir string) (bool, error) {
-	r, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return false, err
-	}
-	d, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return false, err
-	}
-	rel, err := filepath.Rel(r, d)
-	if err != nil {
-		return false, nil
-	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))), nil
-}
+// within reports whether dir lies inside root, by its names as written and as resolved (links, junctions)
+// and by identity (fsx.Within).
+func within(root, dir string) (bool, error) { return fsx.Within(root, dir) }
 
 type emptyTree struct{}
 

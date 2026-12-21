@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -15,8 +17,8 @@ import (
 	"github.com/seraphicness/secgate/internal/redact"
 )
 
-// runProvider runs the provider through the real engine, with the policy folder set (ptest.Run leaves it to
-// default to the examined tree).
+// runProvider runs the provider through the real engine, with the policy folder of the test's choosing (""
+// for none).
 func runProvider(t *testing.T, root, policyDir, cfg string) *core.Result {
 	t.Helper()
 	parsed, err := config.Parse([]byte(cfg))
@@ -93,6 +95,22 @@ func TestProviderRunsScripts(t *testing.T) {
 	}
 	if ptest.CheckStatus(res, "script.custom") != core.CheckFail {
 		t.Fatalf("check %s", ptest.CheckStatus(res, "script.custom"))
+	}
+}
+
+// TestProviderNeedsPolicyFolder: without a policy folder the script folder is looked for nowhere, neither in
+// the tree nor relative to the working directory.
+func TestProviderNeedsPolicyFolder(t *testing.T) {
+	root := t.TempDir()
+	ptest.WriteFile(t, root, "src/main.go", "package main\n// TODO-SECURITY: check the token\n")
+	ptest.WriteFile(t, root, "rules/todo_security.star", copyExample(t, "todo_security.star"))
+	cwd := t.TempDir()
+	ptest.WriteFile(t, cwd, "rules/todo_security.star", copyExample(t, "todo_security.star"))
+	t.Chdir(cwd)
+	res := runProvider(t, root, "", config1("todo_security.star")+"    treeScripts: true\n")
+	ptest.MustFail(t, res, "정책 폴더가 정해지지 않았어요")
+	if len(res.Findings) != 0 {
+		t.Fatalf("scripts ran without a policy folder:\n%s", strings.Join(ptest.Listing(res), "\n"))
 	}
 }
 
@@ -264,4 +282,22 @@ func TestProviderMasksScriptText(t *testing.T) {
 			t.Fatalf("not masked: %q", text)
 		}
 	}
+}
+
+// TestProviderRefusesJunctionIntoTree: a policy folder outside the tree whose script folder is a junction into
+// the tree is refused like a folder in the tree (filepath.EvalSymlinks leaves junctions unresolved).
+func TestProviderRefusesJunctionIntoTree(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("junctions exist on Windows only")
+	}
+	root := t.TempDir()
+	ptest.WriteFile(t, root, "src/main.go", "package main\n// TODO-SECURITY: check the token\n")
+	ptest.WriteFile(t, root, "planted/todo_security.star", copyExample(t, "todo_security.star"))
+	pol := t.TempDir()
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.Join(pol, "rules"), filepath.Join(root, "planted")).CombinedOutput(); err != nil {
+		t.Fatalf("mklink /J: %v\n%s", err, out)
+	}
+	ptest.MustFail(t, runProvider(t, root, pol, config1("todo_security.star")), "검사하는 폴더 안에 있어요")
+	// Control: with treeScripts the same folder is used.
+	ptest.MustFind(t, runProvider(t, root, pol, config1("todo_security.star")+"    treeScripts: true\n"), "todo-security.todo-security", "src/main.go:2")
 }

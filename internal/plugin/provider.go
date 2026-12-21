@@ -88,6 +88,9 @@ func (p provider) load(env *engine.Env) (cfg settings, configured bool, err erro
 		return cfg, true, fmt.Errorf("providers.%s.sha256 은 소문자 16진수 64자여야 해요 (고정하지 않은 플러그인은 실행하지 않아요)", id)
 	}
 	if !filepath.IsAbs(cfg.Path) {
+		if env.PolicyDir == "" {
+			return cfg, true, fmt.Errorf("providers.%s.path 가 상대 경로인데 정책 폴더가 정해지지 않았어요. 절대 경로를 쓰거나 정책 폴더를 정해 주세요", id)
+		}
 		cfg.Path = filepath.Join(env.PolicyDir, filepath.FromSlash(cfg.Path))
 	}
 	if cfg.MaxFindings == 0 {

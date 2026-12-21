@@ -24,6 +24,13 @@ import (
 // private environment for ${…} values and, when asked, experimental checks on.
 func runProvider(t *testing.T, root, cfg string, vars map[string]string, experimental bool) *core.Result {
 	t.Helper()
+	return runProviderIn(t, root, root, cfg, vars, experimental)
+}
+
+// runProviderIn is runProvider with the policy folder given ("" for none: the engine does not fall back to
+// the tree).
+func runProviderIn(t *testing.T, root, policyDir, cfg string, vars map[string]string, experimental bool) *core.Result {
+	t.Helper()
 	parsed, err := config.Parse([]byte(cfg))
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +40,7 @@ func runProvider(t *testing.T, root, cfg string, vars map[string]string, experim
 	red := redact.New()
 	var logs bytes.Buffer
 	runner := &engine.Runner{
-		Registry: reg, Config: parsed, Root: root, OutDir: t.TempDir(), Tools: ptest.Tools(t), Redactor: red,
+		Registry: reg, Config: parsed, Root: root, PolicyDir: policyDir, OutDir: t.TempDir(), Tools: ptest.Tools(t), Redactor: red,
 		Resolver:     &config.Resolver{Lookup: func(k string) (string, bool) { v, ok := vars[k]; return v, ok }, Redactor: red},
 		Log:          engine.NewLogger(&logs, red, true),
 		Experimental: experimental,
@@ -97,6 +104,16 @@ func TestProviderClean(t *testing.T) {
 			t.Errorf("%s: %s", c.ID, got)
 		}
 	}
+}
+
+// TestProviderNeedsPolicyFolder: a relative inventory path is taken in the policy folder only. Without one the
+// run fails; it does not read the same name from the examined tree.
+func TestProviderNeedsPolicyFolder(t *testing.T) {
+	root := t.TempDir()
+	fullExport(t, root)
+	ptest.MustFail(t, runProviderIn(t, root, "", config1(inv1), nil, false), "정책 폴더가 정해지지 않았어요")
+	// Control: the same files in a policy folder apart from the tree are read.
+	ptest.MustBeClean(t, runProviderIn(t, t.TempDir(), root, config1(inv1), nil, false))
 }
 
 func TestProviderFindings(t *testing.T) {

@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -502,4 +504,27 @@ func logic(res *core.Result) []core.Finding {
 		}
 	}
 	return out
+}
+
+// A policy folder outside the tree by name but reached through a junction into the tree is inside.
+func TestScenariosThroughAJunction(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("junctions are a Windows feature; links are covered by internal/fsx")
+	}
+	s := newShop(t, true)
+	root := t.TempDir()
+	inside := filepath.Join(root, "policy")
+	for name, src := range scenarioFiles {
+		ptest.WriteFile(t, inside, name, src)
+	}
+	link := filepath.Join(t.TempDir(), "policy")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, inside).CombinedOutput(); err != nil {
+		t.Skipf("mklink /J: %v %s", err, out)
+	}
+	if _, err := runErrAt(t, root, link, shopConfig(t, s, allScenarios)); err == nil {
+		t.Error("scenarios reached through a junction into the tree were run")
+	}
+	if n := s.requests.Load(); n != 0 {
+		t.Errorf("%d requests", n)
+	}
 }

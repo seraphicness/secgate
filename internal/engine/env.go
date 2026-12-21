@@ -27,6 +27,8 @@ type Env struct {
 	Root string
 	// PolicyDir holds the files the configuration refers to (custom rules, a baseline). When a pull request is
 	// examined it is a copy taken from the base branch, so the change under review cannot edit its own rules.
+	// It may be empty (no policy folder); it is then never the tree, and a provider that needs a policy file
+	// has to fail with a clear error rather than look elsewhere (the working directory, Root).
 	PolicyDir string
 	Config    *config.Config
 	// Common holds the settings every provider has (enabled, timeout).

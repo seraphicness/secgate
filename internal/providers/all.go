@@ -18,6 +18,7 @@ import (
 	"github.com/seraphicness/secgate/internal/providers/gcp"
 	"github.com/seraphicness/secgate/internal/providers/gitleaks"
 	"github.com/seraphicness/secgate/internal/providers/redteam"
+	"github.com/seraphicness/secgate/internal/providers/routes"
 	"github.com/seraphicness/secgate/internal/providers/semgrep"
 	"github.com/seraphicness/secgate/internal/providers/suppressions"
 	"github.com/seraphicness/secgate/internal/providers/trivy"
@@ -39,6 +40,7 @@ func All() []engine.Provider {
 		gitleaks.New(),
 		plugin.NewProtoScan(),
 		redteam.New(),
+		routes.New(),
 		script.New(),
 		semgrep.New(),
 		suppressions.New(),

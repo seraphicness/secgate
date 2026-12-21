@@ -23,7 +23,7 @@
 //     and HS256 signatures with an empty and a trivial key. Each one accepted is a finding (critical).
 //
 //   - rt.logic — business rules (prices, balances, coupons, single-use tokens, limits) are tested by scenario
-//     scripts the owner writes in Starlark (targets.<name>.scenarios, files of the policy folder). A scenario
+//     scripts the owner writes in Starlark (providers.redteam.targets.<name>.scenarios, files of the policy folder). A scenario
 //     has the functions of internal/script and these:
 //
 //     request(method, path, as_=identity, json=, form=, headers=, query=) sends one request through the lock and

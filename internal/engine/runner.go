@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -26,7 +27,8 @@ type Runner struct {
 	Config   *config.Config
 	// Root is the tree to examine.
 	Root string
-	// PolicyDir holds the files the configuration refers to; defaults to the configuration's own directory.
+	// PolicyDir holds the files the configuration refers to (normally the configuration's own directory, set
+	// by the caller). Left empty, providers get no policy folder at all; it never falls back to Root.
 	PolicyDir string
 	// OutDir receives results/<provider>.json.
 	OutDir   string
@@ -225,12 +227,10 @@ func (r *Runner) runOne(ctx context.Context, root string, sc *scope, p Provider,
 		return failed(err)
 	}
 	defer os.RemoveAll(work)
-	policyDir := r.PolicyDir
-	if policyDir == "" {
-		policyDir = root
-	}
+	// An empty PolicyDir stays empty: it is never taken for the examined tree, whose contents must not choose
+	// the rules they are judged by. A provider that needs a policy file and finds no folder says so.
 	env := &Env{
-		Root: root, PolicyDir: policyDir, Config: r.Config, Common: common, settings: settings, WorkDir: work,
+		Root: root, PolicyDir: r.PolicyDir, Config: r.Config, Common: common, settings: settings, WorkDir: work,
 		Tools: r.Tools, Redactor: r.Redactor, Resolver: r.Resolver, Log: log, Now: r.now,
 		CI: r.CI, Experimental: r.Experimental, Image: image, scope: sc,
 	}
@@ -341,6 +341,9 @@ func (r *Runner) settle(info ProviderInfo, res *core.Result, runErr error, start
 	for i := range res.Notes {
 		res.Notes[i] = r.Redactor.String(res.Notes[i])
 	}
+	for k, v := range res.Stats {
+		res.Stats[k] = maskValue(r.Redactor, v)
+	}
 
 	// Findings: stamp, attribute, mask. Malformed ones are a provider bug: they are dropped from the file and
 	// the run is marked failed, so the bug blocks instead of hiding findings.
@@ -362,13 +365,7 @@ func (r *Runner) settle(info ProviderInfo, res *core.Result, runErr error, start
 		if f.Component == "" && f.Location.Path != "" {
 			f.Component = r.Config.ComponentOf(f.Location.Path)
 		}
-		// Text secgate or a rule author wrote is masked lightly; text taken from tool output or responses, fully.
-		f.Title = r.Redactor.Known(f.Title)
-		f.Remediation = r.Redactor.Known(f.Remediation)
-		f.Description = r.Redactor.String(f.Description)
-		f.Evidence = r.Redactor.String(f.Evidence)
-		f.Location.URL = r.Redactor.Known(f.Location.URL)
-		f.Location.Resource = r.Redactor.Known(f.Location.Resource)
+		maskFinding(r.Redactor, &f)
 		if !declared[f.Check] {
 			bugs = append(bugs, fmt.Sprintf("문제 %s 가 선언되지 않은 검사 %q 를 가리켜요", f.ID, f.Check))
 			continue
@@ -377,6 +374,9 @@ func (r *Runner) settle(info ProviderInfo, res *core.Result, runErr error, start
 			bugs = append(bugs, err.Error())
 			continue
 		}
+		// Normalize folds whitespace in the title and trims the rest, which can join what the first pass saw
+		// apart. The fingerprint is already taken and is a hash: masking again cannot change what it reveals.
+		maskFinding(r.Redactor, &f)
 		valid = append(valid, f)
 	}
 	res.Findings = valid
@@ -443,4 +443,84 @@ func toSet(list []string) map[string]bool {
 		set[v] = true
 	}
 	return set
+}
+
+// maskFinding masks every text field of a finding. Whatever a field is called, a provider may have copied it
+// from tool output, a scanned file or a response, so free text — title, description, remediation, evidence —
+// and the URL, which carries credentials in its query, are masked fully (Redactor.String). That can mask a
+// harmless word after "password:" or "session:" in a title; a masked word is the cheaper mistake. Identifiers
+// are masked for registered values and credential shapes only (Redactor.Known), which leaves ordinary names,
+// and with them the fingerprint, alone. Check is left as it is: it has to name a declared check, and is
+// validated against them.
+func maskFinding(red *redact.Redactor, f *core.Finding) {
+	f.Title = red.String(f.Title)
+	f.Description = red.String(f.Description)
+	f.Remediation = red.String(f.Remediation)
+	f.Evidence = red.String(f.Evidence)
+	f.Location.URL = red.String(f.Location.URL)
+	f.ID = red.Known(f.ID)
+	f.Anchor = red.Known(f.Anchor)
+	f.Confidence = red.Known(f.Confidence)
+	f.Component = red.Known(f.Component)
+	l := &f.Location
+	for _, p := range []*string{&l.Path, &l.Resource, &l.Package, &l.Version, &l.Fixed, &l.Image, &l.Method, &l.Param} {
+		*p = red.Known(*p)
+	}
+	for _, list := range [][]string{f.Aliases, f.Refs, f.CWE, f.Controls} {
+		for i := range list {
+			list[i] = red.Known(list[i])
+		}
+	}
+}
+
+// maskValue masks every string in a value of a result's statistics, keys of maps included, fully: providers
+// fill them with whatever they count or note. Numbers and plain string collections keep their types.
+func maskValue(red *redact.Redactor, v any) any {
+	switch x := v.(type) {
+	case string:
+		return red.String(x)
+	case []string:
+		out := make([]string, len(x))
+		for i, s := range x {
+			out[i] = red.String(s)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = maskValue(red, e)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[red.String(k)] = maskValue(red, e)
+		}
+		return out
+	case map[string]string:
+		out := make(map[string]string, len(x))
+		for k, e := range x {
+			out[red.String(k)] = red.String(e)
+		}
+		return out
+	case map[string]int:
+		out := make(map[string]int, len(x))
+		for k, e := range x {
+			out[red.String(k)] = e
+		}
+		return out
+	case nil, bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		return v
+	}
+	// Any other type (a struct, a map of counts) is taken in the form it is written in, which is where a
+	// string in it would end up. A value that cannot be written would fail the result file anyway.
+	data, err := json.Marshal(v)
+	if err != nil {
+		return redact.Mask
+	}
+	var generic any
+	if err := json.Unmarshal(data, &generic); err != nil {
+		return redact.Mask
+	}
+	return maskValue(red, generic)
 }

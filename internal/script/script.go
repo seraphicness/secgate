@@ -112,6 +112,7 @@ import (
 	"github.com/seraphicness/secgate/internal/config"
 	"github.com/seraphicness/secgate/internal/core"
 	"github.com/seraphicness/secgate/internal/engine"
+	"github.com/seraphicness/secgate/internal/fsx"
 )
 
 // ID is the provider id.
@@ -243,28 +244,19 @@ func localPath(p string) bool {
 	return p != "" && !strings.Contains(p, `\`) && filepath.IsLocal(filepath.FromSlash(p)) && !strings.HasPrefix(p, "/")
 }
 
-// inside reports whether path lies in root or below it, after symbolic links are resolved.
-func inside(root, path string) (bool, error) {
-	r, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return false, err
-	}
-	p, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return false, err
-	}
-	rel, err := filepath.Rel(r, p)
-	if err != nil {
-		return false, nil // another volume
-	}
-	return rel == "." || filepath.IsLocal(rel), nil
-}
+// inside reports whether path is part of root: by name, after every link and junction is resolved, and by
+// identity (fsx.Within, which errs on the side of inside).
+func inside(root, path string) (bool, error) { return fsx.Within(root, path) }
 
 func (provider) Run(ctx context.Context, env *engine.Env) (*core.Result, error) {
 	res := core.NewResult(ID, core.StageSource)
 	s, lim, err := readSettings(env)
 	if err != nil {
 		return res, err
+	}
+	if env.PolicyDir == "" {
+		// filepath.Join would make the folder relative to the working directory.
+		return res, fmt.Errorf("스크립트 폴더 %s 를 찾을 정책 폴더가 정해지지 않았어요", s.Dir)
 	}
 	dir := filepath.Join(env.PolicyDir, filepath.FromSlash(s.Dir))
 	info, err := os.Stat(dir)

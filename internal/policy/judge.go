@@ -12,7 +12,7 @@ import (
 	"github.com/seraphicness/secgate/internal/core"
 )
 
-// The two values of policy.unfixed. The configuration fills in "warn" when the file says nothing.
+// The two values of policy.unfixed. The configuration fills in "block" when the file says nothing.
 const (
 	unfixedWarn  = "warn"
 	unfixedBlock = "block"
