@@ -72,7 +72,7 @@ func scopeEnv(t *testing.T, root, cfgText string) *Env {
 		t.Fatal(err)
 	}
 	env := &Env{Root: root, Config: cfg, Tools: testTools(t)}
-	t.Cleanup(env.close)
+	t.Cleanup(env.Close)
 	return env
 }
 

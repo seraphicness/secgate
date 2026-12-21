@@ -1,0 +1,16 @@
+anchors=false parallel=false lockfile=false lock-notice=false unknown-permissions=0
+complaint .github/workflows/forge.yml obfuscation: '${{ }}' 표현식을 해석하지 못해서 그 표현식은 건너뛰었어요
+complaint .github/workflows/forge.yml overprovisioned-secrets: '${{ }}' 표현식을 해석하지 못해서 그 표현식은 건너뛰었어요
+complaint .github/workflows/forge.yml unredacted-secrets: '${{ }}' 표현식을 해석하지 못해서 그 표현식은 건너뛰었어요
+complaint .github/workflows/forge.yml unsound-ternary: '${{ }}' 표현식을 해석하지 못해서 그 표현식은 건너뛰었어요
+examined .github/workflows/forge.yml as workflow
+examined .github/workflows/other.yml as workflow
+finding .github/workflows/forge.yml concurrency-limits Low/High/Pedantic at on line 5 ignored=false
+stray INFO audit: zizmor: 🌈 completed elsewhere\.github\workflows\other.yml
+stray INFO audit: zizmor: 🌈 completed elsewhere\.github\workflows\other.yml
+stray INFO audit: zizmor: 🌈 completed elsewhere\.github\workflows\other.yml
+stray INFO audit: zizmor: 🌈 completed elsewhere\.github\workflows\other.yml
+stray WARN audit: zizmor: one or more inputs contains YAML anchors; see https://docs.zizmor.sh/usage/#yaml-anchors for details
+stray WARN audit: zizmor: one or more inputs contains YAML anchors; see https://docs.zizmor.sh/usage/#yaml-anchors for details
+stray WARN audit: zizmor: one or more inputs contains YAML anchors; see https://docs.zizmor.sh/usage/#yaml-anchors for details
+stray WARN audit: zizmor: one or more inputs contains YAML anchors; see https://docs.zizmor.sh/usage/#yaml-anchors for details

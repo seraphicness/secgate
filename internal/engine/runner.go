@@ -234,7 +234,7 @@ func (r *Runner) runOne(ctx context.Context, root string, sc *scope, p Provider,
 		Tools: r.Tools, Redactor: r.Redactor, Resolver: r.Resolver, Log: log, Now: r.now,
 		CI: r.CI, Experimental: r.Experimental, Image: image, scope: sc,
 	}
-	defer env.close()
+	defer env.Close()
 
 	timeout := common.Timeout.Std()
 	if timeout <= 0 {

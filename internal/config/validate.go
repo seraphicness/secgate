@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -70,10 +71,12 @@ func (c *Config) Validate() error {
 func (c *Config) validatePolicy(p *problems) {
 	pol := &c.Policy
 	seen := map[core.Severity]string{}
+	known := true
 	for name, list := range map[string][]core.Severity{"policy.block": pol.Block, "policy.warn": pol.Warn} {
 		for _, s := range list {
 			if !s.Valid() {
 				p.add(name, "%q 는 심각도가 아니에요 (critical · high · medium · low · info)", s)
+				known = false
 				continue
 			}
 			if prev, dup := seen[s]; dup {
@@ -82,8 +85,12 @@ func (c *Config) validatePolicy(p *problems) {
 			seen[s] = name
 		}
 	}
+	// Lists with a word that is no severity are not held against each other: the word is what to repair first.
+	if graver, milder, ok := Inversion(pol.Block, pol.Warn); ok && known {
+		p.add("policy.block", "%s 를 %s 보다 가볍게 다뤄요. 더 심각한 등급은 덜 심각한 등급만큼은 엄하게 다뤄야 해요 (block 과 warn 을 확인해 주세요)", graver, milder)
+	}
 	if pol.Unfixed != "warn" && pol.Unfixed != "block" {
-		p.add("policy.unfixed", "%q 가 아니라 warn 또는 block 이어야 해요", pol.Unfixed)
+		p.add("policy.unfixed", "%q 가 아니라 block 또는 warn 이어야 해요", pol.Unfixed)
 	}
 	if pol.Suppressions != "deny" && pol.Suppressions != "honor" {
 		p.add("policy.suppressions", "%q 가 아니라 deny 또는 honor 여야 해요", pol.Suppressions)
@@ -122,18 +129,42 @@ func (c *Config) validatePolicy(p *problems) {
 			p.add(at, "expires %s 는 너무 멀어요. 지금부터 %d일(%s) 안이어야 해요", r.Expires, pol.MaxIgnoreDays, latest.Format("2006-01-02"))
 		}
 	}
-	for i, o := range pol.Overrides {
-		at := fmt.Sprintf("policy.overrides[%d]", i)
-		if o.ID == "" || onlyWildcards(o.ID) {
-			p.add(at, "id 가 없거나 모든 규칙을 가리켜요. 규칙 이름을 적어 주세요")
+	for i, r := range pol.Raise {
+		at := fmt.Sprintf("policy.raise[%d]", i)
+		if r.Provider == "" && r.ID == "" && r.Path == "" {
+			p.add(at, "provider · id · path 중 하나는 있어야 해요 (어떤 문제의 등급을 올리는지)")
 		}
-		if !o.Severity.Valid() {
-			p.add(at, "severity %q 는 심각도가 아니에요", o.Severity)
+		switch {
+		case !r.Severity.Valid():
+			p.add(at, "severity %q 는 심각도가 아니에요 (critical · high · medium · low)", r.Severity)
+		case r.Severity == core.SeverityInfo:
+			p.add(at, "severity info 로는 올릴 것이 없어요. 이 규칙은 등급을 올리기만 해요. 문제를 판정에서 빼려면 policy.ignore 에 이유와 만료일을 적어 주세요")
 		}
-		if len([]rune(strings.TrimSpace(o.Reason))) < minReasonLen {
-			p.add(at, "reason 이 없거나 너무 짧아요. 왜 심각도를 바꾸는지 적어 주세요 (%d자 이상)", minReasonLen)
+		if len([]rune(strings.TrimSpace(r.Reason))) < minReasonLen {
+			p.add(at, "reason 이 없거나 너무 짧아요. 왜 등급을 올리는지 적어 주세요 (%d자 이상)", minReasonLen)
 		}
 	}
+}
+
+// Inversion looks for a severity that the lists treat more mildly than a lower one — "high" blocks and
+// "critical" only warns — and returns the two. Such a policy does not say what its author meant, and with it
+// a finding judged graver could pass where a milder one is stopped.
+func Inversion(block, warn []core.Severity) (graver, milder core.Severity, found bool) {
+	weight := func(s core.Severity) int {
+		switch {
+		case slices.Contains(block, s):
+			return 2
+		case slices.Contains(warn, s):
+			return 1
+		}
+		return 0
+	}
+	for i, s := range core.Severities[:len(core.Severities)-1] {
+		if next := core.Severities[i+1]; weight(s) < weight(next) {
+			return s, next, true
+		}
+	}
+	return "", "", false
 }
 
 func onlyWildcards(s string) bool {

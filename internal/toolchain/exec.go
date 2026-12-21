@@ -34,6 +34,12 @@ type Cmd struct {
 	// a truncated report is never mistaken for a complete one.
 	MaxStdout int64
 	MaxStderr int64
+	// KeepStderr, when set, decides line by line what of the error output is kept: a tool asked for its most
+	// detailed log writes far more than anybody reads. A line it returns false for is dropped before it counts
+	// against MaxStderr. It gets each line without its line end, in the order written, and must not hold on to
+	// the slice. A line longer than maxFilterLine is kept without being asked about, so that nothing is hidden
+	// by its length.
+	KeepStderr func(line []byte) bool
 }
 
 // Output is what a finished program left behind.
@@ -242,12 +248,20 @@ func (t *Toolchain) execute(ctx context.Context, path string, c Cmd, env map[str
 	stdout := &capBuffer{max: orDefault(c.MaxStdout, defaultMaxStdout)}
 	stderr := &capBuffer{max: orDefault(c.MaxStderr, defaultMaxStderr)}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
+	var filter *lineFilter
+	if c.KeepStderr != nil {
+		filter = &lineFilter{out: stderr, keep: c.KeepStderr}
+		cmd.Stderr = filter
+	}
 	setProcessGroup(cmd)
 	cmd.Cancel = func() error { return killProcessTree(cmd) }
 	cmd.WaitDelay = killGrace
 
 	start := time.Now()
 	err := cmd.Run()
+	if filter != nil {
+		filter.flush()
+	}
 	out := &Output{
 		Stdout:          stdout.buf.Bytes(),
 		Stderr:          stderr.buf.Bytes(),
@@ -294,6 +308,64 @@ func orDefault(v, def int64) int64 {
 		return v
 	}
 	return def
+}
+
+// maxFilterLine is the longest line a lineFilter holds back to ask about.
+const maxFilterLine = 1 << 20
+
+// lineFilter passes on the lines its keep function accepts, and what is too long to be judged as a line.
+type lineFilter struct {
+	out     *capBuffer
+	keep    func(line []byte) bool
+	pending []byte
+	// through is set while the rest of an overlong line is passed on as it comes.
+	through bool
+}
+
+func (f *lineFilter) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) > 0 {
+		end := bytes.IndexByte(p, '\n')
+		if f.through {
+			if end < 0 {
+				f.out.Write(p)
+				return n, nil
+			}
+			f.out.Write(p[:end+1])
+			f.through = false
+			p = p[end+1:]
+			continue
+		}
+		if end < 0 {
+			f.pending = append(f.pending, p...)
+			if len(f.pending) > maxFilterLine {
+				f.out.Write(f.pending)
+				f.pending = f.pending[:0]
+				f.through = true
+			}
+			return n, nil
+		}
+		line := p[:end]
+		if len(f.pending) > 0 {
+			f.pending = append(f.pending, line...)
+			line = f.pending
+		}
+		if len(line) > maxFilterLine || f.keep(line) {
+			f.out.Write(line)
+			f.out.Write([]byte{'\n'})
+		}
+		f.pending = f.pending[:0]
+		p = p[end+1:]
+	}
+	return n, nil
+}
+
+// flush deals with a last line that was not ended.
+func (f *lineFilter) flush() {
+	if len(f.pending) > 0 && f.keep(f.pending) {
+		f.out.Write(f.pending)
+	}
+	f.pending = nil
 }
 
 // capBuffer keeps at most max bytes and remembers whether anything was dropped.

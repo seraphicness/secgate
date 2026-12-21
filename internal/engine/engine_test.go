@@ -453,7 +453,7 @@ func TestEnvTreatsTheTreeAsUntrusted(t *testing.T) {
 	write(outside, "secret.txt", "host secret")
 	cfg, _ := config.Parse([]byte("version: 1\nexclude: [\"docs/**\"]\n"))
 	env := &Env{Root: root, Config: cfg, Tools: testTools(t)}
-	defer env.close()
+	defer env.Close()
 
 	if data, err := env.ReadFile("src/app.go"); err != nil || string(data) != "package app" {
 		t.Fatalf("ReadFile = %q, %v", data, err)

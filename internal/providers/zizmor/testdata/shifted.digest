@@ -1,0 +1,9 @@
+anchors=false parallel=false lockfile=false lock-notice=false unknown-permissions=0
+examined .github/workflows/weak.yml as workflow
+finding .github/workflows/weak.yml artipacked Medium/Low/Regular at jobs.build.steps[1] line 19 ignored=false
+finding .github/workflows/weak.yml concurrency-limits Low/High/Pedantic at on line 3 ignored=false
+finding .github/workflows/weak.yml dangerous-triggers High/Medium/Regular at on.pull_request_target line 4 ignored=false
+finding .github/workflows/weak.yml excessive-permissions High/High/Regular at permissions line 5 ignored=false
+finding .github/workflows/weak.yml template-injection High/High/Regular at jobs.build.steps[2].run line 22 ignored=false
+finding .github/workflows/weak.yml template-injection High/High/Regular at jobs.build.steps[3].run line 24 ignored=true
+finding .github/workflows/weak.yml unpinned-uses High/High/Regular at jobs.build.steps[1].uses line 20 ignored=false

@@ -1,0 +1,1706 @@
+[
+  {
+    "ident": "artipacked",
+    "desc": "credential persistence through GitHub Actions artifacts",
+    "url": "https://docs.zizmor.sh/audits/#artipacked",
+    "determinations": {
+      "confidence": "Low",
+      "severity": "Medium",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "c0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "does not set persist-credentials: false",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 2
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 17,
+              "column": 8
+            },
+            "end_point": {
+              "row": 18,
+              "column": 33
+            },
+            "offset_span": {
+              "start": 699,
+              "end": 747
+            }
+          },
+          "feature": "name: unpinned\n        uses: actions/checkout@v4",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "set persist-credentials: false",
+        "key": {
+          "Local": {
+            "verbatim_path": "c0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+          }
+        },
+        "disposition": "unsafe"
+      }
+    ]
+  },
+  {
+    "ident": "template-injection",
+    "desc": "code injection via template expansion",
+    "url": "https://docs.zizmor.sh/audits/#template-injection",
+    "determinations": {
+      "confidence": "High",
+      "severity": "High",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "c0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 13,
+              "column": 8
+            },
+            "end_point": {
+              "row": 14,
+              "column": 59
+            },
+            "offset_span": {
+              "start": 498,
+              "end": 569
+            }
+          },
+          "feature": "name: plain\n        run: echo \"${{ github.event.head_commit.message }}\"",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "c0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "may expand into attacker-controllable code",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 7,
+              "fragment": {
+                "Raw": "github.event.head_commit.message"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 14,
+              "column": 23
+            },
+            "end_point": {
+              "row": 14,
+              "column": 55
+            },
+            "offset_span": {
+              "start": 533,
+              "end": 565
+            }
+          },
+          "feature": "echo \"${{ github.event.head_commit.message }}\"",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "c0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "this run block",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": "KeyOnly",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 14,
+              "column": 8
+            },
+            "end_point": {
+              "row": 14,
+              "column": 11
+            },
+            "offset_span": {
+              "start": 518,
+              "end": 521
+            }
+          },
+          "feature": "run",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "replace expression with environment variable",
+        "key": {
+          "Local": {
+            "verbatim_path": "c0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+          }
+        },
+        "disposition": "unsafe"
+      }
+    ]
+  },
+  {
+    "ident": "concurrency-limits",
+    "desc": "insufficient job-level concurrency limits",
+    "url": "https://docs.zizmor.sh/audits/#concurrency-limits",
+    "determinations": {
+      "confidence": "High",
+      "severity": "Low",
+      "persona": "Pedantic"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "c0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "workflow is missing concurrency setting",
+          "route": {
+            "route": [
+              {
+                "Key": "on"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 5,
+              "column": 0
+            },
+            "end_point": {
+              "row": 5,
+              "column": 8
+            },
+            "offset_span": {
+              "start": 357,
+              "end": 365
+            }
+          },
+          "feature": "on: push",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "c0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "job affected by missing workflow concurrency",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              },
+              {
+                "Key": "name"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 9,
+              "column": 4
+            },
+            "end_point": {
+              "row": 9,
+              "column": 16
+            },
+            "offset_span": {
+              "start": 419,
+              "end": 431
+            }
+          },
+          "feature": "    name: canary",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "secrets-outside-env",
+    "desc": "secrets referenced without a dedicated environment",
+    "url": "https://docs.zizmor.sh/audits/#secrets-outside-env",
+    "determinations": {
+      "confidence": "High",
+      "severity": "Medium",
+      "persona": "Auditor"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "c0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "this job",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 8,
+              "column": 2
+            },
+            "end_point": {
+              "row": 23,
+              "column": 0
+            },
+            "offset_span": {
+              "start": 390,
+              "end": 852
+            }
+          },
+          "feature": "  canary_0011223344556677:\n    name: canary\n    runs-on: ubuntu-latest\n    permissions: {}\n    steps:\n      - name: plain\n        run: echo \"${{ github.event.head_commit.message }}\"\n      - name: commented\n        run: echo \"${{ github.event.head_commit.message }}\" # zizmor: ignore[template-injection]\n      - name: unpinned\n        uses: actions/checkout@v4\n      - name: secret\n        run: echo \"${CANARY}\"\n        env:\n          CANARY: ${{ secrets.CANARY }}\n",
+          "comments": [
+            "# zizmor: ignore[template-injection]"
+          ]
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "c0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "this job",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              }
+            ]
+          },
+          "feature_kind": "KeyOnly",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 8,
+              "column": 2
+            },
+            "end_point": {
+              "row": 8,
+              "column": 25
+            },
+            "offset_span": {
+              "start": 390,
+              "end": 413
+            }
+          },
+          "feature": "canary_0011223344556677",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "c0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "secret is accessed outside of a dedicated environment",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 22,
+              "column": 22
+            },
+            "end_point": {
+              "row": 22,
+              "column": 36
+            },
+            "offset_span": {
+              "start": 834,
+              "end": 848
+            }
+          },
+          "feature": "secrets.CANARY",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "dependabot-cooldown",
+    "desc": "insufficient cooldown in Dependabot updates",
+    "url": "https://docs.zizmor.sh/audits/#dependabot-cooldown",
+    "determinations": {
+      "confidence": "High",
+      "severity": "Medium",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\dependabot.yml"
+            }
+          },
+          "annotation": "insufficient implicit default-days (less than 7)",
+          "route": {
+            "route": [
+              {
+                "Key": "updates"
+              },
+              {
+                "Index": 0
+              },
+              {
+                "Key": "package-ecosystem"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 2,
+              "column": 4
+            },
+            "end_point": {
+              "row": 2,
+              "column": 26
+            },
+            "offset_span": {
+              "start": 24,
+              "end": 46
+            }
+          },
+          "feature": "package-ecosystem: npm",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "add cooldown configuration",
+        "key": {
+          "Local": {
+            "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\dependabot.yml"
+          }
+        },
+        "disposition": "safe"
+      }
+    ]
+  },
+  {
+    "ident": "template-injection",
+    "desc": "code injection via template expansion",
+    "url": "https://docs.zizmor.sh/audits/#template-injection",
+    "determinations": {
+      "confidence": "High",
+      "severity": "High",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 13,
+              "column": 8
+            },
+            "end_point": {
+              "row": 14,
+              "column": 59
+            },
+            "offset_span": {
+              "start": 498,
+              "end": 569
+            }
+          },
+          "feature": "name: plain\n        run: echo \"${{ github.event.head_commit.message }}\"",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "may expand into attacker-controllable code",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 7,
+              "fragment": {
+                "Raw": "github.event.head_commit.message"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 14,
+              "column": 23
+            },
+            "end_point": {
+              "row": 14,
+              "column": 55
+            },
+            "offset_span": {
+              "start": 533,
+              "end": 565
+            }
+          },
+          "feature": "echo \"${{ github.event.head_commit.message }}\"",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "this run block",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": "KeyOnly",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 14,
+              "column": 8
+            },
+            "end_point": {
+              "row": 14,
+              "column": 11
+            },
+            "offset_span": {
+              "start": 518,
+              "end": 521
+            }
+          },
+          "feature": "run",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "replace expression with environment variable",
+        "key": {
+          "Local": {
+            "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+          }
+        },
+        "disposition": "unsafe"
+      }
+    ]
+  },
+  {
+    "ident": "unpinned-uses",
+    "desc": "unpinned action reference",
+    "url": "https://docs.zizmor.sh/audits/#unpinned-uses",
+    "determinations": {
+      "confidence": "High",
+      "severity": "High",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 2
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 17,
+              "column": 8
+            },
+            "end_point": {
+              "row": 18,
+              "column": 33
+            },
+            "offset_span": {
+              "start": 699,
+              "end": 747
+            }
+          },
+          "feature": "name: unpinned\n        uses: actions/checkout@v4",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "action is not pinned to a hash (required by blanket policy)",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 2
+              },
+              {
+                "Key": "uses"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 0,
+              "fragment": {
+                "Raw": "actions/checkout@v4"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 18,
+              "column": 14
+            },
+            "end_point": {
+              "row": 18,
+              "column": 33
+            },
+            "offset_span": {
+              "start": 728,
+              "end": 747
+            }
+          },
+          "feature": "actions/checkout@v4",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "concurrency-limits",
+    "desc": "insufficient job-level concurrency limits",
+    "url": "https://docs.zizmor.sh/audits/#concurrency-limits",
+    "determinations": {
+      "confidence": "High",
+      "severity": "Low",
+      "persona": "Pedantic"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "workflow is missing concurrency setting",
+          "route": {
+            "route": [
+              {
+                "Key": "on"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 5,
+              "column": 0
+            },
+            "end_point": {
+              "row": 5,
+              "column": 8
+            },
+            "offset_span": {
+              "start": 357,
+              "end": 365
+            }
+          },
+          "feature": "on: push",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "job affected by missing workflow concurrency",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              },
+              {
+                "Key": "name"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 9,
+              "column": 4
+            },
+            "end_point": {
+              "row": 9,
+              "column": 16
+            },
+            "offset_span": {
+              "start": 419,
+              "end": 431
+            }
+          },
+          "feature": "    name: canary",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "secrets-outside-env",
+    "desc": "secrets referenced without a dedicated environment",
+    "url": "https://docs.zizmor.sh/audits/#secrets-outside-env",
+    "determinations": {
+      "confidence": "High",
+      "severity": "Medium",
+      "persona": "Auditor"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "this job",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 8,
+              "column": 2
+            },
+            "end_point": {
+              "row": 23,
+              "column": 0
+            },
+            "offset_span": {
+              "start": 390,
+              "end": 852
+            }
+          },
+          "feature": "  canary_0011223344556677:\n    name: canary\n    runs-on: ubuntu-latest\n    permissions: {}\n    steps:\n      - name: plain\n        run: echo \"${{ github.event.head_commit.message }}\"\n      - name: commented\n        run: echo \"${{ github.event.head_commit.message }}\" # zizmor: ignore[template-injection]\n      - name: unpinned\n        uses: actions/checkout@v4\n      - name: secret\n        run: echo \"${CANARY}\"\n        env:\n          CANARY: ${{ secrets.CANARY }}\n",
+          "comments": [
+            "# zizmor: ignore[template-injection]"
+          ]
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "this job",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              }
+            ]
+          },
+          "feature_kind": "KeyOnly",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 8,
+              "column": 2
+            },
+            "end_point": {
+              "row": 8,
+              "column": 25
+            },
+            "offset_span": {
+              "start": 390,
+              "end": 413
+            }
+          },
+          "feature": "canary_0011223344556677",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\secgate-canary-0011223344556677.yml"
+            }
+          },
+          "annotation": "secret is accessed outside of a dedicated environment",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "canary_0011223344556677"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 22,
+              "column": 22
+            },
+            "end_point": {
+              "row": 22,
+              "column": 36
+            },
+            "offset_span": {
+              "start": 834,
+              "end": 848
+            }
+          },
+          "feature": "secrets.CANARY",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "excessive-permissions",
+    "desc": "overly broad permissions",
+    "url": "https://docs.zizmor.sh/audits/#excessive-permissions",
+    "determinations": {
+      "confidence": "High",
+      "severity": "Low",
+      "persona": "Pedantic"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\weak.yml"
+            }
+          },
+          "annotation": "uses write-all permissions",
+          "route": {
+            "route": [
+              {
+                "Key": "permissions"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 3,
+              "column": 0
+            },
+            "end_point": {
+              "row": 3,
+              "column": 22
+            },
+            "offset_span": {
+              "start": 38,
+              "end": 60
+            }
+          },
+          "feature": "permissions: write-all",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "dangerous-triggers",
+    "desc": "use of fundamentally insecure workflow trigger",
+    "url": "https://docs.zizmor.sh/audits/#dangerous-triggers",
+    "determinations": {
+      "confidence": "Medium",
+      "severity": "High",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\weak.yml"
+            }
+          },
+          "annotation": "this workflow",
+          "route": {
+            "route": [
+              {
+                "Key": "on"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 1,
+              "column": 0
+            },
+            "end_point": {
+              "row": 2,
+              "column": 22
+            },
+            "offset_span": {
+              "start": 11,
+              "end": 37
+            }
+          },
+          "feature": "on:\n  pull_request_target:",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\weak.yml"
+            }
+          },
+          "annotation": "pull_request_target is almost always used insecurely",
+          "route": {
+            "route": [
+              {
+                "Key": "on"
+              },
+              {
+                "Key": "pull_request_target"
+              }
+            ]
+          },
+          "feature_kind": "KeyOnly",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 2,
+              "column": 2
+            },
+            "end_point": {
+              "row": 2,
+              "column": 21
+            },
+            "offset_span": {
+              "start": 17,
+              "end": 36
+            }
+          },
+          "feature": "pull_request_target",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "template-injection",
+    "desc": "code injection via template expansion",
+    "url": "https://docs.zizmor.sh/audits/#template-injection",
+    "determinations": {
+      "confidence": "High",
+      "severity": "High",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\weak.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 1
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 11,
+              "column": 8
+            },
+            "end_point": {
+              "row": 12,
+              "column": 58
+            },
+            "offset_span": {
+              "start": 195,
+              "end": 265
+            }
+          },
+          "feature": "name: title\n        run: echo \"${{ github.event.pull_request.title }}\"",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\weak.yml"
+            }
+          },
+          "annotation": "may expand into attacker-controllable code",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 1
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 7,
+              "fragment": {
+                "Raw": "github.event.pull_request.title"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 12,
+              "column": 23
+            },
+            "end_point": {
+              "row": 12,
+              "column": 54
+            },
+            "offset_span": {
+              "start": 230,
+              "end": 261
+            }
+          },
+          "feature": "echo \"${{ github.event.pull_request.title }}\"",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\weak.yml"
+            }
+          },
+          "annotation": "this run block",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 1
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": "KeyOnly",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 12,
+              "column": 8
+            },
+            "end_point": {
+              "row": 12,
+              "column": 11
+            },
+            "offset_span": {
+              "start": 215,
+              "end": 218
+            }
+          },
+          "feature": "run",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "replace expression with environment variable",
+        "key": {
+          "Local": {
+            "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\weak.yml"
+          }
+        },
+        "disposition": "unsafe"
+      }
+    ]
+  },
+  {
+    "ident": "concurrency-limits",
+    "desc": "insufficient job-level concurrency limits",
+    "url": "https://docs.zizmor.sh/audits/#concurrency-limits",
+    "determinations": {
+      "confidence": "High",
+      "severity": "Low",
+      "persona": "Pedantic"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\weak.yml"
+            }
+          },
+          "annotation": "workflow is missing concurrency setting",
+          "route": {
+            "route": [
+              {
+                "Key": "on"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 1,
+              "column": 0
+            },
+            "end_point": {
+              "row": 2,
+              "column": 22
+            },
+            "offset_span": {
+              "start": 11,
+              "end": 37
+            }
+          },
+          "feature": "on:\n  pull_request_target:",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.github\\workflows\\weak.yml"
+            }
+          },
+          "annotation": "job affected by missing workflow concurrency",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "build"
+              },
+              {
+                "Key": "name"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 6,
+              "column": 4
+            },
+            "end_point": {
+              "row": 6,
+              "column": 15
+            },
+            "offset_span": {
+              "start": 80,
+              "end": 91
+            }
+          },
+          "feature": "    name: build",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "insecure-url-scheme",
+    "desc": "use of an insecure scheme within a URL",
+    "url": "https://docs.zizmor.sh/audits/#insecure-url-scheme",
+    "determinations": {
+      "confidence": "High",
+      "severity": "High",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\.pre-commit-config.yaml"
+            }
+          },
+          "annotation": "repository URL uses an insecure scheme: \"http\"",
+          "route": {
+            "route": [
+              {
+                "Key": "repos"
+              },
+              {
+                "Index": 0
+              },
+              {
+                "Key": "repo"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 0,
+              "fragment": {
+                "Raw": "http://github.com/pre-commit/pre-commit-hooks"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 1,
+              "column": 10
+            },
+            "end_point": {
+              "row": 1,
+              "column": 55
+            },
+            "offset_span": {
+              "start": 17,
+              "end": 62
+            }
+          },
+          "feature": "http://github.com/pre-commit/pre-commit-hooks",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "template-injection",
+    "desc": "code injection via template expansion",
+    "url": "https://docs.zizmor.sh/audits/#template-injection",
+    "determinations": {
+      "confidence": "High",
+      "severity": "High",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\tools\\shout\\action.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "runs"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 9,
+              "column": 6
+            },
+            "end_point": {
+              "row": 12,
+              "column": 0
+            },
+            "offset_span": {
+              "start": 138,
+              "end": 205
+            }
+          },
+          "feature": "name: shout\n      shell: bash\n      run: echo \"${{ inputs.what }}\"\n",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\tools\\shout\\action.yml"
+            }
+          },
+          "annotation": "may expand into attacker-controllable code",
+          "route": {
+            "route": [
+              {
+                "Key": "runs"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 7,
+              "fragment": {
+                "Raw": "inputs.what"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 11,
+              "column": 21
+            },
+            "end_point": {
+              "row": 11,
+              "column": 32
+            },
+            "offset_span": {
+              "start": 189,
+              "end": 200
+            }
+          },
+          "feature": "echo \"${{ inputs.what }}\"",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "t0123456789abcdef0123456789abcdef\\tools\\shout\\action.yml"
+            }
+          },
+          "annotation": "this run block",
+          "route": {
+            "route": [
+              {
+                "Key": "runs"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": "KeyOnly",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 11,
+              "column": 6
+            },
+            "end_point": {
+              "row": 11,
+              "column": 9
+            },
+            "offset_span": {
+              "start": 174,
+              "end": 177
+            }
+          },
+          "feature": "run",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "replace expression with environment variable",
+        "key": {
+          "Local": {
+            "verbatim_path": "t0123456789abcdef0123456789abcdef\\tools\\shout\\action.yml"
+          }
+        },
+        "disposition": "unsafe"
+      }
+    ]
+  }
+]

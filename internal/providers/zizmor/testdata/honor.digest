@@ -1,0 +1,20 @@
+anchors=false parallel=false lockfile=false lock-notice=false unknown-permissions=0
+examined .github/dependabot.yaml as dependabot config
+examined .github/dependabot.yml as dependabot config
+examined .github/workflows/good.yml as workflow
+examined .github/workflows/weak.yml as workflow
+examined .pre-commit-config.yaml as pre-commit config
+examined .pre-commit-hooks.yaml as pre-commit hooks definition
+examined tools/greet/action.yaml as action
+examined tools/shout/action.yml as action
+finding .github/dependabot.yml dependabot-cooldown Medium/High/Regular at updates[0].package-ecosystem line 3 ignored=false
+finding .github/workflows/weak.yml concurrency-limits Low/High/Pedantic at on line 2 ignored=false
+finding .github/workflows/weak.yml dangerous-triggers High/Medium/Regular at on.pull_request_target line 3 ignored=false
+finding .github/workflows/weak.yml excessive-permissions Low/High/Pedantic at permissions line 4 ignored=false
+finding .github/workflows/weak.yml template-injection High/High/Regular at jobs.build.steps[1].run line 13 ignored=false
+finding .pre-commit-config.yaml insecure-url-scheme High/High/Regular at repos[0].repo line 2 ignored=false
+finding tools/shout/action.yml template-injection High/High/Regular at runs.steps[0].run line 12 ignored=false
+not loaded .github/workflows/bom.yml schema=false detail="deserializing from YAML containing more than one document is not supported"
+not loaded .github/workflows/broken.yml schema=false detail="did not find expected node content at line 4 column 1, while parsing a flow node"
+not loaded .github/workflows/empty.yml schema=true detail="input does not match expected validation schema"
+not loaded .github/workflows/notes.yaml schema=true detail="input does not match expected validation schema"

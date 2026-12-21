@@ -145,8 +145,9 @@ func (e *Env) openRoot() (*os.Root, error) {
 	return e.root, nil
 }
 
-// close releases what the environment holds open.
-func (e *Env) close() {
+// Close releases what the environment holds open: its handle on the tree, and what answers its questions about
+// Git. The runner closes the environments it makes; whoever builds one by hand — a test — closes it too.
+func (e *Env) Close() {
 	if e.root != nil {
 		e.root.Close()
 		e.root = nil

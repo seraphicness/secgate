@@ -1,0 +1,16 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "ws-root",
+    },
+    "packages/a": {
+      "name": "a",
+      "version": "0.1.0",
+    },
+  },
+  "packages": {
+    "a": ["a@workspace:packages/a"],
+  }
+}

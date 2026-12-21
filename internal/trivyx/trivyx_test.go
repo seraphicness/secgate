@@ -267,6 +267,83 @@ func TestParseLogKeepsWhatItDoesNotUnderstand(t *testing.T) {
 	}
 }
 
+func TestLogFilter(t *testing.T) {
+	keep := LogFilter("Parsing FS", "Module resolved locally")
+	const at = "2026-01-02T03:04:05+09:00\t"
+	cases := []struct {
+		line string
+		kept bool
+	}{
+		{at + "DEBUG\t[terraform parser] Parsing FS\tmodule=\"root\" file_path=\"infra\"", true},
+		{at + "DEBUG\t[module resolver] Module resolved locally\tmodule=\"root\" name=\"module.a\" file_path=\"../x\"", true},
+		{at + "DEBUG\tParsing FS", true},
+		{at + "DEBUG\t[terraform parser] Parsing FS\tfile_path=\"infra\"\r", true},
+		{at + "DEBUG\t[terraform executor] No matching Terraform block found\tmodule=\"root\"", false},
+		{at + "DEBUG\t[terraform parser] Parsing\tfile_path=\"infra/main.tf\"", false},
+		{at + "DEBUG\t[terraform parser] Parsing FS again", false},
+		{at + "DEBUG\t[x] other\tnote=\"Parsing FS\"", false},
+		{at + "DEBUG\tother\r", false},
+		// Everything that is not a debug line is kept.
+		{at + "INFO\t[misconfig] Misconfiguration scanning is enabled", true},
+		{at + "WARN\tSomething", true},
+		{at + "ERROR\t[terraform evaluator] Failed to load module.\tloc=\"a:1-2\"", true},
+		{at + "FATAL\tFatal error\trun error: x", true},
+		{at + "INFO\ta message with \tDEBUG\t in it", true},
+		// And everything that is no line of the log at all: ParseLog has to see it.
+		{"panic: runtime error", true},
+		{"", true},
+		{"yesterday\tDEBUG\tno time", true},
+		{at + "DEBUG", true},
+		{"\tDEBUG\tno time at all", true},
+		{at + "NOTICE\tunknown level \tDEBUG\t", true},
+	}
+	var full, filtered []byte
+	for _, c := range cases {
+		if got := keep([]byte(c.line)); got != c.kept {
+			t.Errorf("keep(%q) = %v, want %v", c.line, got, c.kept)
+		}
+		full = append(append(full, c.line...), '\n')
+		if keep([]byte(c.line)) {
+			filtered = append(append(filtered, c.line...), '\n')
+		}
+	}
+	// What ParseLog makes of the filtered log is what it makes of the whole one, less the debug lines nobody
+	// asked for.
+	all, otherAll := ParseLog(full)
+	kept, otherKept := ParseLog(filtered)
+	if strings.Join(otherAll, "\n") != strings.Join(otherKept, "\n") {
+		t.Errorf("lines that are no log lines:\n%q\n%q", otherAll, otherKept)
+	}
+	var want []LogLine
+	for _, line := range all {
+		if line.Level != LevelDebug || line.Text == "Parsing FS" || line.Text == "Module resolved locally" {
+			want = append(want, line)
+		}
+	}
+	if len(kept) != len(want) {
+		t.Fatalf("%d lines kept, want %d", len(kept), len(want))
+	}
+	for i := range want {
+		if kept[i].Level != want[i].Level || kept[i].Source != want[i].Source || kept[i].Text != want[i].Text || kept[i].Rest != want[i].Rest {
+			t.Errorf("line %d: %+v, want %+v", i, kept[i], want[i])
+		}
+	}
+	// A filter that is given nothing keeps no debug line.
+	if LogFilter()([]byte(at + "DEBUG\tParsing FS")) {
+		t.Error("a debug line was kept though none was asked for")
+	}
+	// The real log of a scan passes whole: it has no debug lines.
+	data, err := os.ReadFile(filepath.Join("testdata", "scan.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+		if !keep([]byte(line)) {
+			t.Errorf("dropped: %s", line)
+		}
+	}
+}
+
 func TestMarkers(t *testing.T) {
 	type want struct {
 		line        int

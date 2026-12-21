@@ -50,8 +50,13 @@ func TestDefaults(t *testing.T) {
 	if len(c.Policy.Warn) != 1 || c.Policy.Warn[0] != core.SeverityMedium {
 		t.Errorf("default warn = %v", c.Policy.Warn)
 	}
-	if c.Policy.Unfixed != "warn" || c.Policy.Suppressions != "deny" || c.Policy.MaxIgnoreDays != 180 {
+	// The defaults are the strict choices: what has no fix yet blocks like anything else, and nothing in the
+	// repository switches a finding off.
+	if c.Policy.Unfixed != "block" || c.Policy.Suppressions != "deny" || c.Policy.MaxIgnoreDays != 180 {
 		t.Errorf("default policy = %+v", c.Policy)
+	}
+	if len(c.Policy.Raise) != 0 || len(c.Policy.Ignore) != 0 || len(c.Policy.Required) != 0 {
+		t.Errorf("default policy has rules of its own: %+v", c.Policy)
 	}
 	d := Default()
 	if d.Version != Version || d.Policy.Suppressions != "deny" {
@@ -81,6 +86,61 @@ func TestPolicyValidation(t *testing.T) {
 	c := mustParse(t, "version: 1\npolicy:\n  block: []\n  warn: [critical, high, medium]\n")
 	if len(c.Policy.Block) != 0 {
 		t.Errorf("explicit empty block list was replaced by the default: %v", c.Policy.Block)
+	}
+	if c := mustParse(t, "version: 1\npolicy:\n  unfixed: warn\n"); c.Policy.Unfixed != "warn" {
+		t.Errorf("unfixed: warn was read as %q", c.Policy.Unfixed)
+	}
+}
+
+// A severity is never treated more mildly than a lower one.
+func TestSeveritiesAreTreatedInOrder(t *testing.T) {
+	policy := func(block, warn string) string {
+		return "version: 1\npolicy:\n  block: [" + block + "]\n  warn: [" + warn + "]\n"
+	}
+	for _, c := range []struct{ name, block, warn, graver, milder string }{
+		{"high blocks, critical does nothing", "high", "", "critical", "high"},
+		{"high blocks, critical only warns", "high", "critical", "critical", "high"},
+		{"medium warns, high does nothing", "critical", "medium", "high", "medium"},
+		{"low warns, medium does nothing", "critical, high", "low", "medium", "low"},
+		{"info blocks, low does nothing", "critical, high, medium, info", "", "low", "info"},
+		{"info warns, nothing else", "", "info", "low", "info"},
+		{"the order they are written in does not matter", "medium, critical", "", "high", "medium"},
+	} {
+		wantProblem(t, c.name, policy(c.block, c.warn), "policy.block", c.graver+" 를 "+c.milder+" 보다 가볍게")
+	}
+	for _, c := range []struct{ name, block, warn string }{
+		{"the default", "critical, high", "medium"},
+		{"nothing at all", "", ""},
+		{"everything blocks", "critical, high, medium, low, info", ""},
+		{"everything warns", "", "critical, high, medium, low, info"},
+		{"written in another order", "high, critical", "low, medium"},
+		{"only the top blocks", "critical", "high, medium, low, info"},
+		{"only the top warns", "", "critical"},
+	} {
+		mustParse(t, policy(c.block, c.warn))
+	}
+	// A list given alone is held against the default of the other one.
+	wantProblem(t, "block alone, above the default warn list", "version: 1\npolicy:\n  block: [critical]\n", "high 를 medium 보다 가볍게")
+	mustParse(t, "version: 1\npolicy:\n  warn: [medium, low]\n")
+
+	for _, c := range []struct {
+		block, warn    []core.Severity
+		graver, milder core.Severity
+		found          bool
+	}{
+		{nil, nil, "", "", false},
+		{[]core.Severity{"critical", "high"}, []core.Severity{"medium"}, "", "", false},
+		{[]core.Severity{"high"}, nil, "critical", "high", true},
+		{nil, []core.Severity{"low"}, "medium", "low", true},
+		// The first pair from the top is the one named.
+		{[]core.Severity{"medium", "info"}, nil, "high", "medium", true},
+		// Words that are no severity weigh nothing: they are reported as what they are, elsewhere.
+		{[]core.Severity{"urgent", "critical"}, []core.Severity{"HIGH"}, "", "", false},
+	} {
+		graver, milder, found := Inversion(c.block, c.warn)
+		if graver != c.graver || milder != c.milder || found != c.found {
+			t.Errorf("Inversion(%v, %v) = %q, %q, %v; want %q, %q, %v", c.block, c.warn, graver, milder, found, c.graver, c.milder, c.found)
+		}
 	}
 }
 
@@ -129,11 +189,31 @@ func TestDateExpiresAtEndOfDay(t *testing.T) {
 	}
 }
 
-func TestOverridesNeedReason(t *testing.T) {
-	wantProblem(t, "no reason", "version: 1\npolicy:\n  overrides:\n    - {id: CKV_GCP_62, severity: low}\n", "reason")
-	wantProblem(t, "bad severity", "version: 1\npolicy:\n  overrides:\n    - {id: CKV_GCP_62, severity: tiny, reason: 접근 로그는 다른 곳에서 수집함}\n", "severity")
-	wantProblem(t, "no id", "version: 1\npolicy:\n  overrides:\n    - {severity: low, reason: 접근 로그는 다른 곳에서 수집함}\n", "id 가 없거나")
-	mustParse(t, "version: 1\npolicy:\n  overrides:\n    - {provider: checkov, id: CKV_GCP_62, severity: low, reason: 접근 로그는 다른 곳에서 수집함}\n")
+func TestRaiseRules(t *testing.T) {
+	raise := func(body string) string { return "version: 1\npolicy:\n  raise:\n    - {" + body + "}\n" }
+	const why = "reason: 운영 버킷은 공개되면 바로 사고로 이어짐"
+	wantProblem(t, "no reason", raise("id: CKV_GCP_62, severity: high"), "policy.raise[0]", "reason")
+	wantProblem(t, "short reason", raise("id: CKV_GCP_62, severity: high, reason: 중요"), "policy.raise[0]", "reason")
+	wantProblem(t, "bad severity", raise("id: CKV_GCP_62, severity: tiny, "+why), "policy.raise[0]", "severity")
+	wantProblem(t, "no severity", raise("id: CKV_GCP_62, "+why), "policy.raise[0]", "severity")
+	wantProblem(t, "nothing it is about", raise("severity: high, "+why), "policy.raise[0]", "provider · id · path")
+	// The lowest step raises nothing; whoever writes it wants to lower, and is told how that is done.
+	wantProblem(t, "to the lowest step", raise("id: CKV_GCP_62, severity: info, "+why), "policy.raise[0]", "올릴 것이 없어요", "policy.ignore")
+	// There is no key that lowers a severity.
+	wantProblem(t, "the key of a rule that lowers", "version: 1\npolicy:\n  overrides:\n    - {id: CKV_GCP_62, severity: low, "+why+"}\n", "overrides")
+
+	c := mustParse(t, "version: 1\npolicy:\n  raise:\n"+
+		"    - {provider: checkov, id: CKV_GCP_62, path: \"infra/prod/**\", severity: critical, "+why+"}\n"+
+		"    - {path: \"infra/prod/**\", severity: high, "+why+"}\n"+
+		"    - {id: \"*\", severity: low, "+why+"}\n"+
+		"    - {provider: zizmor, severity: medium, "+why+"}\n")
+	if len(c.Policy.Raise) != 4 {
+		t.Fatalf("raise = %+v", c.Policy.Raise)
+	}
+	want := Raise{Provider: "checkov", ID: "CKV_GCP_62", Path: "infra/prod/**", Severity: core.SeverityCritical, Reason: "운영 버킷은 공개되면 바로 사고로 이어짐"}
+	if c.Policy.Raise[0] != want {
+		t.Errorf("raise[0] = %+v, want %+v", c.Policy.Raise[0], want)
+	}
 }
 
 func TestSecretsMustComeFromEnvironment(t *testing.T) {

@@ -1,0 +1,7 @@
+{"database":{"advisory-count":4,"last-commit":null,"last-updated":null},"lockfile":{"dependency-count":1},"settings":{"target_arch":[],"target_os":[],"severity":null,"ignore":[],"informational_warnings":["unmaintained","unsound","notice"]},"vulnerabilities":{"found":false,"count":0,"list":[]},"warnings":{}}
+Title:     Title of RUSTSEC-2099-0001
+Date:      2020-01-02
+ID:        RUSTSEC-2099-0001
+URL:       https://rustsec.org/advisories/RUSTSEC-2099-0001
+Severity:  9.8 (critical)
+

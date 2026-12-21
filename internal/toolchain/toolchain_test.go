@@ -53,6 +53,17 @@ func TestMain(m *testing.M) {
 		for i := 0; i < 4; i++ {
 			os.Stderr.Write(chunk)
 		}
+	case "lines":
+		// A log: many lines nobody reads, a few that matter, and a last one that is not ended.
+		var log bytes.Buffer
+		for i := 0; i < 20000; i++ {
+			fmt.Fprintf(&log, "noise %d %s\n", i, strings.Repeat("x", 100))
+			if i%1000 == 0 {
+				fmt.Fprintf(&log, "keep %d\n", i)
+			}
+		}
+		log.WriteString("keep last")
+		os.Stderr.Write(log.Bytes())
 	case "reach":
 		// What a program that reads untrusted input could reach for: another program, and the network.
 		_, gitErr := exec.LookPath("git")
@@ -532,6 +543,86 @@ func TestErrorOutputIsBoundedAndFlagged(t *testing.T) {
 	full, err := tc.Run(context.Background(), tool, Cmd{Env: map[string]string{"SECGATE_TEST_HELPER": "flooderr"}})
 	if err != nil || full.StderrTruncated || len(full.Stderr) != 4*(64<<10) {
 		t.Fatalf("an output within the limit must be complete: %d bytes, truncated=%v, %v", len(full.Stderr), full.StderrTruncated, err)
+	}
+}
+
+// A tool's detailed log is far larger than what is read of it: the lines nobody asked for are dropped as they
+// come, and do not count against the bound.
+func TestErrorOutputIsFilteredByLine(t *testing.T) {
+	tc, tool := demoTool(t)
+	env := map[string]string{"SECGATE_TEST_HELPER": "lines"}
+	keep := func(line []byte) bool { return bytes.HasPrefix(line, []byte("keep")) }
+	out, err := tc.Run(context.Background(), tool, Cmd{Env: env, MaxStderr: 4096, KeepStderr: keep})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want strings.Builder
+	for i := 0; i < 20000; i += 1000 {
+		fmt.Fprintf(&want, "keep %d\n", i)
+	}
+	want.WriteString("keep last")
+	if string(out.Stderr) != want.String() || out.StderrTruncated {
+		t.Fatalf("kept %d bytes (truncated=%v):\n%.300s", len(out.Stderr), out.StderrTruncated, out.Stderr)
+	}
+	// What is kept still counts against the bound.
+	cut, err := tc.Run(context.Background(), tool, Cmd{Env: env, MaxStderr: 50, KeepStderr: keep})
+	if err != nil || !cut.StderrTruncated || len(cut.Stderr) != 50 {
+		t.Fatalf("the bound does not hold for filtered output: %d bytes, truncated=%v, %v", len(cut.Stderr), cut.StderrTruncated, err)
+	}
+	// Without a filter everything is kept, as before.
+	all, err := tc.Run(context.Background(), tool, Cmd{Env: env, MaxStderr: 16 << 20})
+	if err != nil || all.StderrTruncated || bytes.Count(all.Stderr, []byte("noise")) != 20000 {
+		t.Fatalf("unfiltered: %d bytes, truncated=%v, %v", len(all.Stderr), all.StderrTruncated, err)
+	}
+}
+
+func TestLineFilter(t *testing.T) {
+	keep := func(line []byte) bool { return !bytes.HasPrefix(line, []byte("drop")) }
+	feed := func(max int64, pieces ...string) (string, bool) {
+		buf := &capBuffer{max: max}
+		f := &lineFilter{out: buf, keep: keep}
+		for _, piece := range pieces {
+			if n, err := f.Write([]byte(piece)); n != len(piece) || err != nil {
+				t.Fatalf("Write(%q) = %d, %v", piece, n, err)
+			}
+		}
+		f.flush()
+		return buf.buf.String(), buf.truncated
+	}
+	cases := []struct {
+		name   string
+		pieces []string
+		want   string
+	}{
+		{"whole lines", []string{"a\ndrop 1\nb\n"}, "a\nb\n"},
+		{"a line in pieces", []string{"dr", "op 1\nke", "ep\n"}, "keep\n"},
+		{"a kept line in pieces", []string{"ke", "ep", " this\n", "drop\n"}, "keep this\n"},
+		{"the line end alone", []string{"drop", "\n", "a", "\n"}, "a\n"},
+		{"empty lines", []string{"\n\ndrop\n\n"}, "\n\n\n"},
+		{"a last line without an end", []string{"a\nlast"}, "a\nlast"},
+		{"a dropped last line without an end", []string{"a\ndrop last"}, "a\n"},
+		{"carriage returns stay", []string{"a\r\ndrop\r\nb\r\n"}, "a\r\nb\r\n"},
+		{"nothing", nil, ""},
+	}
+	for _, c := range cases {
+		if got, truncated := feed(1<<20, c.pieces...); got != c.want || truncated {
+			t.Errorf("%s: %q (truncated=%v), want %q", c.name, got, truncated, c.want)
+		}
+	}
+
+	// A line too long to hold back is passed on whatever it starts with, and the lines after it are judged again.
+	long := "drop " + strings.Repeat("y", maxFilterLine+10)
+	got, _ := feed(8<<20, long[:maxFilterLine/2], long[maxFilterLine/2:], " tail\ndrop\nkeep\n")
+	if want := long + " tail\nkeep\n"; got != want {
+		t.Errorf("an overlong line: kept %d bytes, want %d", len(got), len(want))
+	}
+	// The same when it arrives in one piece.
+	if got, _ := feed(8<<20, long+"\ndrop\nkeep\n"); got != long+"\nkeep\n" {
+		t.Errorf("an overlong line in one piece: kept %d bytes", len(got))
+	}
+	// And the bound of the buffer behind it holds.
+	if got, truncated := feed(10, "keep 1\nkeep 2\n"); got != "keep 1\nkee" || !truncated {
+		t.Errorf("the bound: %q, truncated=%v", got, truncated)
 	}
 }
 

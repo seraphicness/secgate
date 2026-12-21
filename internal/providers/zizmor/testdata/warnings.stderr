@@ -1,0 +1,79 @@
+ INFO zizmor: 🌈 zizmor v1.33.1
+DEBUG collect_inputs: zizmor::registry::input: collecting all eligible inputs under 'c0123456789abcdef0123456789abcdef'
+DEBUG collect_inputs:collect_from_dir{path="c0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="c0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/c0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: performing root-aware collection because 'c0123456789abcdef0123456789abcdef' is a Git root
+DEBUG collect_inputs:collect_from_dir{path="c0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="c0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/c0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: registering workflow input with key file://c0123456789abcdef0123456789abcdef\.github\workflows\secgate-canary-0011223344556677.yml
+DEBUG collect_inputs: zizmor::registry::input: collected a group with 1 inputs (actions lockfile=false)
+DEBUG collect_inputs: zizmor::registry::input: collecting all eligible inputs under 't0123456789abcdef0123456789abcdef'
+DEBUG collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: performing root-aware collection because 't0123456789abcdef0123456789abcdef' is a Git root
+DEBUG collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: registering workflow input with key file://t0123456789abcdef0123456789abcdef\.github\workflows\anchors.yml
+DEBUG collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: registering workflow input with key file://t0123456789abcdef0123456789abcdef\.github\workflows\expr.yml
+DEBUG collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: registering workflow input with key file://t0123456789abcdef0123456789abcdef\.github\workflows\good.yml
+DEBUG collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: registering workflow input with key file://t0123456789abcdef0123456789abcdef\.github\workflows\parallel.yml
+DEBUG collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: registering workflow input with key file://t0123456789abcdef0123456789abcdef\.github\workflows\reuse.yml
+ERROR collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: github_actions_models::common: msg="docker action invalid in reusable workflow `uses`"
+ WARN collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: failed to validate file://t0123456789abcdef0123456789abcdef\.github\workflows\reuse.yml as workflow: input does not match expected validation schema
+DEBUG collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: registering workflow input with key file://t0123456789abcdef0123456789abcdef\.github\workflows\secgate-canary-0011223344556677.yml
+DEBUG collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: registering workflow input with key file://t0123456789abcdef0123456789abcdef\.github\workflows\shells.yml
+DEBUG collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: registering pre-commit config input with key file://t0123456789abcdef0123456789abcdef\.pre-commit-config.yaml
+DEBUG collect_inputs: zizmor::registry::input: collected a group with 7 inputs (actions lockfile=false)
+DEBUG zizmor::registry: skipping impostor-commit: can't run without a GitHub API token
+DEBUG zizmor::registry: skipping ref-confusion: can't run without a GitHub API token
+DEBUG zizmor::registry: skipping known-vulnerable-actions: can't run without a GitHub API token
+DEBUG zizmor::registry: skipping stale-action-refs: can't run without a GitHub API token
+DEBUG zizmor::registry: skipping ref-version-mismatch: can't run without a GitHub API token
+ INFO audit: zizmor: 🌈 completed c0123456789abcdef0123456789abcdef\.github\workflows\secgate-canary-0011223344556677.yml
+ WARN audit: zizmor: one or more inputs contains YAML anchors; see https://docs.zizmor.sh/usage/#yaml-anchors for details
+ INFO audit: zizmor: 🌈 completed t0123456789abcdef0123456789abcdef\.github\workflows\anchors.yml
+ WARN audit:audit{ident="unsound-ternary" input=Workflow(file://t0123456789abcdef0123456789abcdef\.github\workflows\expr.yml)}: zizmor::audit::unsound_ternary: couldn't parse expression:  github.event.issue.title ?? 'x' 
+ WARN audit:audit{ident="template-injection" input=Workflow(file://t0123456789abcdef0123456789abcdef\.github\workflows\expr.yml)}: zizmor::audit::template_injection: couldn't parse expression: ${{ github.event.issue.title ?? 'x' }}
+ WARN audit:audit{ident="overprovisioned-secrets" input=Workflow(file://t0123456789abcdef0123456789abcdef\.github\workflows\expr.yml)}: zizmor::audit::overprovisioned_secrets: couldn't parse expression:  github.event.issue.title ?? 'x' 
+ WARN audit:audit{ident="unredacted-secrets" input=Workflow(file://t0123456789abcdef0123456789abcdef\.github\workflows\expr.yml)}: zizmor::audit::unredacted_secrets: couldn't parse expression:  github.event.issue.title ?? 'x' 
+ WARN audit:audit{ident="obfuscation" input=Workflow(file://t0123456789abcdef0123456789abcdef\.github\workflows\expr.yml)}: zizmor::audit::obfuscation: couldn't parse expression:  github.event.issue.title ?? 'x' 
+ WARN audit:audit{ident="secrets-outside-env" input=Workflow(file://t0123456789abcdef0123456789abcdef\.github\workflows\expr.yml)}: zizmor::audit::secrets_outside_env: couldn't parse expression:  github.event.issue.title ?? 'x' 
+ INFO audit: zizmor: 🌈 completed t0123456789abcdef0123456789abcdef\.github\workflows\expr.yml
+ INFO audit: zizmor: 🌈 completed t0123456789abcdef0123456789abcdef\.github\workflows\good.yml
+ WARN audit:audit{ident="artipacked" input=Workflow(file://t0123456789abcdef0123456789abcdef\.github\workflows\parallel.yml)}: zizmor::models::workflow: one or more inputs contains parallel steps; zizmor's support for these is currently experimental. see https://docs.zizmor.sh/usage/#parallel-step for details
+ INFO audit: zizmor: 🌈 completed t0123456789abcdef0123456789abcdef\.github\workflows\parallel.yml
+ INFO audit: zizmor: 🌈 completed t0123456789abcdef0123456789abcdef\.github\workflows\secgate-canary-0011223344556677.yml
+ WARN audit:audit{ident="excessive-permissions" input=Workflow(file://t0123456789abcdef0123456789abcdef\.github\workflows\shells.yml)}: zizmor::audit::excessive_permissions: unknown permission: brand-new-permission
+ WARN audit:audit{ident="github-env" input=Workflow(file://t0123456789abcdef0123456789abcdef\.github\workflows\shells.yml)}: zizmor::audit::github_env: github-env: couldn't determine shell type for t0123456789abcdef0123456789abcdef\.github\workflows\shells.yml step SymbolicLocation {
+    key: Local(
+        LocalKey {
+            group: GroupID(
+                "t0123456789abcdef0123456789abcdef",
+            ),
+            prefix: Some(
+                "t0123456789abcdef0123456789abcdef",
+            ),
+            verbatim_path: "t0123456789abcdef0123456789abcdef\\.github\\workflows\\shells.yml",
+            native_path: "t0123456789abcdef0123456789abcdef\\.github\\workflows\\shells.yml",
+            root_relative_path: Some(
+                ".github/workflows/shells.yml",
+            ),
+        },
+    ),
+    annotation: "this step",
+    link: None,
+    route: Route {
+        route: [
+            Key(
+                "jobs",
+            ),
+            Key(
+                "a",
+            ),
+            Key(
+                "steps",
+            ),
+            Index(
+                0,
+            ),
+        ],
+    },
+    feature_kind: Normal,
+    kind: Related,
+}; assuming bash
+ WARN audit:audit{ident="github-env" input=Workflow(file://t0123456789abcdef0123456789abcdef\.github\workflows\shells.yml)}: zizmor::audit::github_env: 'fish {0}' (fish) shell not supported when evaluating usage of GITHUB_ENV
+ INFO audit: zizmor: 🌈 completed t0123456789abcdef0123456789abcdef\.github\workflows\shells.yml
+ WARN audit:audit{ident="archived-uses" input=PreCommitConfig(file://t0123456789abcdef0123456789abcdef\.pre-commit-config.yaml)}: zizmor::models::repo_ref: invalid looking GitHub repository URL: https://github.com/pre-commit/pre-commit-hooks/
+ INFO audit: zizmor: 🌈 completed t0123456789abcdef0123456789abcdef\.pre-commit-config.yaml

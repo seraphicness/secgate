@@ -1,0 +1,4 @@
+error: not found: Couldn't load {{LOCK}}
+Caused by:
+  -> I/O operation failed: I/O operation failed: permission denied
+  -> I/O operation failed: permission denied

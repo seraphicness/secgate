@@ -1,0 +1,5 @@
+name: sample
+channels:
+- defaults
+dependencies: []
+prefix: /opt/conda/envs/sample

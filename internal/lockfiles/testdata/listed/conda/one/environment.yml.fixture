@@ -1,0 +1,7 @@
+name: sample
+channels:
+  - defaults
+dependencies:
+  - python=3.12.4
+  - pip:
+      - six==1.16.0

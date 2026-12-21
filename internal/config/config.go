@@ -63,10 +63,12 @@ type Component struct {
 
 // Policy decides what the gate does with findings.
 type Policy struct {
-	// Block and Warn list the severities that stop a deploy and that are reported as warnings.
+	// Block and Warn list the severities that stop a deploy and that are reported as warnings. A severity is
+	// never treated more mildly than a lower one: what blocks at "high" blocks at "critical".
 	Block []core.Severity `yaml:"block"`
 	Warn  []core.Severity `yaml:"warn"`
-	// Unfixed says what to do with a vulnerable dependency that has no fixed version yet: "warn" or "block".
+	// Unfixed says what to do with a vulnerable dependency that has no fixed version yet: "block" (the
+	// default) judges it like any other, "warn" turns what would block into a warning.
 	Unfixed string `yaml:"unfixed"`
 	// Suppressions says whether scanner-native suppressions inside the repository (nosemgrep, trivy:ignore,
 	// .gitleaksignore, ...) are honoured. "deny" (the default) means only policy.ignore can exempt a finding.
@@ -78,12 +80,14 @@ type Policy struct {
 	// MaxIgnoreDays bounds how far in the future an exception may expire.
 	MaxIgnoreDays int          `yaml:"maxIgnoreDays"`
 	Ignore        []IgnoreRule `yaml:"ignore"`
-	Overrides     []Override   `yaml:"overrides"`
+	Raise         []Raise      `yaml:"raise"`
 	// Baseline is a file of fingerprints accepted when the gate was first adopted.
 	Baseline string `yaml:"baseline"`
 }
 
-// IgnoreRule exempts matching findings until it expires. Reason and Expires are mandatory.
+// IgnoreRule exempts matching findings until it expires. Reason and Expires are mandatory. It is the only way
+// the policy takes a finding out of the judgement, and a leaked credential only by its fingerprint: a rule
+// for an id or a path would also cover the next credential that turns up there.
 type IgnoreRule struct {
 	ID          string `yaml:"id"`          // rule or advisory id; "*" wildcards allowed
 	Fingerprint string `yaml:"fingerprint"` // exact fingerprint of one finding
@@ -96,11 +100,13 @@ type IgnoreRule struct {
 	Expires     Date   `yaml:"expires"`
 }
 
-// Override changes the severity of matching findings (scanners that carry no severity, or a local judgement).
-type Override struct {
+// Raise has matching findings judged with at least the severity it names: what a scanner grades low may be
+// grave where it was found. It never lowers a severity — a rule that could would be an exception without an
+// end. At least one of Provider, ID and Path says which findings are meant.
+type Raise struct {
 	Provider string        `yaml:"provider"`
-	ID       string        `yaml:"id"`
-	Path     string        `yaml:"path"`
+	ID       string        `yaml:"id"`   // rule or advisory id; "*" wildcards allowed
+	Path     string        `yaml:"path"` // pattern on where the finding is (file, URL, image or resource)
 	Severity core.Severity `yaml:"severity"`
 	Reason   string        `yaml:"reason"`
 }
@@ -243,7 +249,7 @@ func (c *Config) applyDefaults() {
 		c.Policy.Warn = []core.Severity{core.SeverityMedium}
 	}
 	if c.Policy.Unfixed == "" {
-		c.Policy.Unfixed = "warn"
+		c.Policy.Unfixed = "block"
 	}
 	if c.Policy.Suppressions == "" {
 		c.Policy.Suppressions = "deny"

@@ -1,0 +1,14 @@
+error: not found: Couldn't load {{LOCK}}
+Caused by:
+  -> I/O operation failed: parse error: TOML parse error at line 1, column 6
+  |
+1 | this is not a lock file [[[
+  |      ^
+key with no value, expected `=`
+
+  -> parse error: TOML parse error at line 1, column 6
+  |
+1 | this is not a lock file [[[
+  |      ^
+key with no value, expected `=`
+

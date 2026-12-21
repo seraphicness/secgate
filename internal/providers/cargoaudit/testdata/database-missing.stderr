@@ -1,0 +1,3 @@
+error: error loading advisory database: I/O operation failed: failed to read directory `{{PATH}}`: (os error 3)
+Caused by:
+  -> failed to read directory `{{PATH}}`: (os error 3)

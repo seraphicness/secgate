@@ -1,0 +1,36 @@
+ INFO zizmor: 🌈 zizmor v1.33.1
+DEBUG collect_inputs: zizmor::registry::input: collecting all eligible inputs under 'c0123456789abcdef0123456789abcdef'
+DEBUG collect_inputs:collect_from_dir{path="c0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="c0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/c0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: performing root-aware collection because 'c0123456789abcdef0123456789abcdef' is a Git root
+DEBUG collect_inputs:collect_from_dir{path="c0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="c0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/c0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: registering workflow input with key file://c0123456789abcdef0123456789abcdef\.github\workflows\secgate-canary-0011223344556677.yml
+DEBUG collect_inputs: zizmor::registry::input: collected a group with 1 inputs (actions lockfile=false)
+DEBUG collect_inputs: zizmor::registry::input: collecting all eligible inputs under 't0123456789abcdef0123456789abcdef'
+DEBUG collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: performing root-aware collection because 't0123456789abcdef0123456789abcdef' is a Git root
+DEBUG collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: registering workflow input with key file://t0123456789abcdef0123456789abcdef\.github\workflows\forge.yml
+DEBUG collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: registering workflow input with key file://t0123456789abcdef0123456789abcdef\.github\workflows\other.yml
+DEBUG collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: registering workflow input with key file://t0123456789abcdef0123456789abcdef\.github\workflows\secgate-canary-0011223344556677.yml
+DEBUG collect_inputs: zizmor::registry::input: collected a group with 3 inputs (actions lockfile=false)
+DEBUG zizmor::registry: skipping impostor-commit: can't run without a GitHub API token
+DEBUG zizmor::registry: skipping ref-confusion: can't run without a GitHub API token
+DEBUG zizmor::registry: skipping known-vulnerable-actions: can't run without a GitHub API token
+DEBUG zizmor::registry: skipping stale-action-refs: can't run without a GitHub API token
+DEBUG zizmor::registry: skipping ref-version-mismatch: can't run without a GitHub API token
+ INFO audit: zizmor: 🌈 completed c0123456789abcdef0123456789abcdef\.github\workflows\secgate-canary-0011223344556677.yml
+ WARN audit:audit{ident="unsound-ternary" input=Workflow(file://t0123456789abcdef0123456789abcdef\.github\workflows\forge.yml)}: zizmor::audit::unsound_ternary: couldn't parse expression:  github.sha ??
+ INFO audit: zizmor: 🌈 completed elsewhere\.github\workflows\other.yml
+ WARN audit: zizmor: one or more inputs contains YAML anchors; see https://docs.zizmor.sh/usage/#yaml-anchors for details
+ x 
+ WARN audit:audit{ident="overprovisioned-secrets" input=Workflow(file://t0123456789abcdef0123456789abcdef\.github\workflows\forge.yml)}: zizmor::audit::overprovisioned_secrets: couldn't parse expression:  github.sha ??
+ INFO audit: zizmor: 🌈 completed elsewhere\.github\workflows\other.yml
+ WARN audit: zizmor: one or more inputs contains YAML anchors; see https://docs.zizmor.sh/usage/#yaml-anchors for details
+ x 
+ WARN audit:audit{ident="unredacted-secrets" input=Workflow(file://t0123456789abcdef0123456789abcdef\.github\workflows\forge.yml)}: zizmor::audit::unredacted_secrets: couldn't parse expression:  github.sha ??
+ INFO audit: zizmor: 🌈 completed elsewhere\.github\workflows\other.yml
+ WARN audit: zizmor: one or more inputs contains YAML anchors; see https://docs.zizmor.sh/usage/#yaml-anchors for details
+ x 
+ WARN audit:audit{ident="obfuscation" input=Workflow(file://t0123456789abcdef0123456789abcdef\.github\workflows\forge.yml)}: zizmor::audit::obfuscation: couldn't parse expression:  github.sha ??
+ INFO audit: zizmor: 🌈 completed elsewhere\.github\workflows\other.yml
+ WARN audit: zizmor: one or more inputs contains YAML anchors; see https://docs.zizmor.sh/usage/#yaml-anchors for details
+ x 
+ INFO audit: zizmor: 🌈 completed t0123456789abcdef0123456789abcdef\.github\workflows\forge.yml
+ INFO audit: zizmor: 🌈 completed t0123456789abcdef0123456789abcdef\.github\workflows\other.yml
+ INFO audit: zizmor: 🌈 completed t0123456789abcdef0123456789abcdef\.github\workflows\secgate-canary-0011223344556677.yml

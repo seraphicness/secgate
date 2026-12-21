@@ -1,0 +1,2 @@
+# examined at the lowest version the range allows
+requests>=2.19.0

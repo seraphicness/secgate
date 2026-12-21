@@ -1,0 +1,4 @@
+# where packages come from; none is named here
+--index-url https://pypi.org/simple
+--extra-index-url=https://example.invalid/simple
+--prefer-binary

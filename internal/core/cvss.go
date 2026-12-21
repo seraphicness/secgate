@@ -6,11 +6,29 @@ import (
 	"strings"
 )
 
+// CVSSBaseScore computes the base score of a CVSS vector of one of the versions secgate scores: 3.0, 3.1 and
+// 4.0. It is used for advisory sources that publish only a vector (RustSec).
+//
+// A vector of another version (2.0 among them) and a vector that is not well-formed are an error: the caller
+// then chooses a deliberate fallback instead of a guessed number.
+func CVSSBaseScore(vector string) (float64, error) {
+	switch v := strings.TrimSpace(vector); {
+	case strings.HasPrefix(v, "CVSS:3.0/"), strings.HasPrefix(v, "CVSS:3.1/"):
+		return CVSS3BaseScore(v)
+	case strings.HasPrefix(v, "CVSS:4.0/"):
+		return CVSS4BaseScore(v)
+	}
+	if len(vector) > maxCVSS4Vector {
+		return 0, fmt.Errorf("not a CVSS vector of a version that is scored here (3.0, 3.1, 4.0): %d characters", len(vector))
+	}
+	return 0, fmt.Errorf("not a CVSS vector of a version that is scored here (3.0, 3.1, 4.0): %q", vector)
+}
+
 // CVSS3BaseScore computes the base score of a CVSS v3.0 or v3.1 vector such as
 // "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", following the specification's formulas.
 //
-// It is used for advisory sources that publish only a vector (RustSec). Vectors of other CVSS versions are an
-// error: the caller then chooses a deliberate fallback instead of a guessed number.
+// Vectors of other CVSS versions are an error: the caller then chooses a deliberate fallback instead of a
+// guessed number.
 func CVSS3BaseScore(vector string) (float64, error) {
 	parts := strings.Split(strings.TrimSpace(vector), "/")
 	if len(parts) < 9 || (parts[0] != "CVSS:3.0" && parts[0] != "CVSS:3.1") {

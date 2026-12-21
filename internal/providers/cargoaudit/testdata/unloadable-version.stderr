@@ -1,0 +1,6 @@
+error: not found: Couldn't load {{LOCK}}
+Caused by:
+  -> I/O operation failed: parse error: parse error: invalid Cargo.lock format version: `5`
+
+  -> parse error: parse error: invalid Cargo.lock format version: `5`
+

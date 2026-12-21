@@ -1,0 +1,19 @@
+ INFO zizmor: 🌈 zizmor v1.33.1
+DEBUG collect_inputs: zizmor::registry::input: collecting all eligible inputs under 'c0123456789abcdef0123456789abcdef'
+DEBUG collect_inputs:collect_from_dir{path="c0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="c0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/c0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: performing root-aware collection because 'c0123456789abcdef0123456789abcdef' is a Git root
+DEBUG collect_inputs:collect_from_dir{path="c0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="c0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/c0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: registering workflow input with key file://c0123456789abcdef0123456789abcdef\.github\workflows\secgate-canary-0011223344556677.yml
+DEBUG collect_inputs: zizmor::registry::input: collected a group with 1 inputs (actions lockfile=false)
+DEBUG collect_inputs: zizmor::registry::input: collecting all eligible inputs under 't0123456789abcdef0123456789abcdef'
+DEBUG collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: performing root-aware collection because 't0123456789abcdef0123456789abcdef' is a Git root
+DEBUG collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: zizmor::registry::input: registering dependabot config input with key file://t0123456789abcdef0123456789abcdef\.github\dependabot.yml
+ERROR collect_inputs:collect_from_dir{path="t0123456789abcdef0123456789abcdef"}:collect_from_repo_root{path="t0123456789abcdef0123456789abcdef" root=Root { request_is_root: true, path: "/stage/t0123456789abcdef0123456789abcdef" }}: github_actions_models::common: msg="`patterns` must be set when `multi-ecosystem-group` is set"
+fatal: no audit was performed
+error: failed to load file://t0123456789abcdef0123456789abcdef\.github\dependabot.yml as dependabot config
+ |
+ = help: this typically indicates a bug in zizmor; please report it
+ = help: https://github.com/zizmorcore/zizmor/issues/new?template=bug-report.yml
+
+Caused by:
+    0: failed to load file://t0123456789abcdef0123456789abcdef\.github\dependabot.yml as dependabot config
+    1: couldn't turn input into a an appropriate model
+    2: updates: `patterns` must be set when `multi-ecosystem-group` is set at line 3 column 3

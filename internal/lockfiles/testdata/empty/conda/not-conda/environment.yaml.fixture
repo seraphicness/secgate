@@ -1,0 +1,8 @@
+# Settings of a deployment: a file that has this name and nothing to do with Conda.
+kind: Environment
+region: eu-central-1
+hosts:
+  - a.example.invalid
+  - b.example.invalid
+labels:
+  tier: test

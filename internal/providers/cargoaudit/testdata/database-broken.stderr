@@ -1,0 +1,4 @@
+error: error loading advisory database: parse error: error parsing {{PATH}}
+Caused by:
+  -> parse error: unexpected start of advisory: "not an advisory
+"
