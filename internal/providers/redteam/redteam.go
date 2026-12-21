@@ -12,13 +12,32 @@
 //     identity whose role the rule does not allow must be refused (401, 403 or 404). One that gets through is a
 //     finding: critical without credentials, high otherwise. The identities the rule allows are tried too; they
 //     are the control: when they are refused as well, the rule cannot be judged, and that is a gap.
+//
 //   - rt.authz.owner — for a rule that names an owner variable, every allowed identity asks for the resource of
 //     every other allowed identity (its own variables replaced by the other's). Getting it is a finding (high).
 //     The owner asking for its own resource is the control.
+//
 //   - rt.authn.jwt — for an identity whose credential is a JSON Web Token, tokens derived from it without the key
 //     are sent to a route that the identity may call and that refuses requests without credentials: the
 //     algorithm "none", the signature removed, the signature changed, claims changed under the old signature,
 //     and HS256 signatures with an empty and a trivial key. Each one accepted is a finding (critical).
+//
+//   - rt.logic — business rules (prices, balances, coupons, single-use tokens, limits) are tested by scenario
+//     scripts the owner writes in Starlark (targets.<name>.scenarios, files of the policy folder). A scenario
+//     has the functions of internal/script and these:
+//
+//     request(method, path, as_=identity, json=, form=, headers=, query=) sends one request through the lock and
+//     returns status, ok, text, json, headers and error. race(n, method, path, ...) sends n (2 to
+//     testenv.MaxBurst) copies at the same moment, for race conditions. identity(name) gives an identity's
+//     name, role and variables, never its credential. finding(id, severity, title, description, evidence=)
+//     reports a broken rule as rt.logic.<scenario>.<id>; inconclusive(id, title, description) reports a rule
+//     the scenario could not judge (a gap). A scenario that does not finish is a gap too.
+//
+//     A scenario cannot leave the target: the path is a path of the target (no scheme, host, "..", "//",
+//     query or fragment), credentials are attached by the provider (Host, Authorization, Cookie and the other
+//     headers that would change where or as whom a request goes are refused), and methods other than GET and
+//     HEAD need destructive: true. The policy folder must lie outside the examined tree (treeScenarios: true
+//     allows it), since the code under test could otherwise write its own scenarios.
 //
 // # Safety
 //
@@ -37,7 +56,8 @@
 //     caller is reported as letting it through; the evidence gives the size of the answer to judge.
 //   - Methods other than GET without destructive: true; request bodies (an endpoint that validates its body
 //     before it checks access answers 400, which is reported as not judged).
-//   - Business rules beyond access (amounts, limits, replays). Those need scenarios of their own.
+//   - Business rules no scenario describes. secgate cannot know an application's rules; rt.logic checks only
+//     what its scenarios check, and passes when they find nothing.
 //   - JWT attacks that need the server's key material (key confusion with a public key, weak keys beyond the
 //     two tried), and tokens that are not JWTs.
 package redteam
@@ -80,7 +100,7 @@ type provider struct{}
 func (provider) Info() engine.ProviderInfo {
 	return engine.ProviderInfo{
 		ID: ID, Title: "레드팀 — 보안 테스트 환경에 실제 공격 요청 (권한 상승 · IDOR · JWT 변조)",
-		Stage: core.StageRuntime, Checks: []engine.CheckSpec{CheckRole, CheckOwner, CheckJWT}, Timeout: 2 * time.Hour,
+		Stage: core.StageRuntime, Checks: []engine.CheckSpec{CheckRole, CheckOwner, CheckJWT, CheckLogic}, Timeout: 2 * time.Hour,
 	}
 }
 
@@ -96,7 +116,14 @@ type targetSettings struct {
 	Identities []string `yaml:"identities"`
 	// Destructive lets the access scenarios send methods other than GET.
 	Destructive bool `yaml:"destructive"`
+	// Scenarios are business-logic scripts (Starlark, below the policy folder) run against the target.
+	Scenarios []string `yaml:"scenarios"`
+	// TreeScenarios allows a policy folder inside the examined tree.
+	TreeScenarios bool `yaml:"treeScenarios"`
 }
+
+// recheck is how often the lock asks for the proof again; zero is the lock's default. Only tests change it.
+var recheck time.Duration
 
 func readSettings(env *engine.Env) (settings, error) {
 	var s settings
@@ -120,6 +147,16 @@ func readSettings(env *engine.Env) (settings, error) {
 				return s, fmt.Errorf("providers.redteam.targets.%s.identities 에 %q 가 두 번 있어요", name, id)
 			}
 			seen[id] = true
+		}
+		files := map[string]bool{}
+		for _, f := range ts.Scenarios {
+			if !scenarioPath.MatchString(f) {
+				return s, fmt.Errorf("providers.redteam.targets.%s.scenarios 의 %q 는 정책 폴더 안의 .star 파일 경로여야 해요", name, f)
+			}
+			if files[f] {
+				return s, fmt.Errorf("providers.redteam.targets.%s.scenarios 에 %q 가 두 번 있어요", name, f)
+			}
+			files[f] = true
 		}
 	}
 	return s, nil
@@ -173,6 +210,9 @@ func (provider) attack(ctx context.Context, env *engine.Env, res *core.Result, n
 	}
 	a := &attacker{env: env, res: res, target: name, base: base, lock: lock, destructive: ts.Destructive}
 	runErr := a.run(ctx, ts.Identities)
+	if runErr == nil {
+		runErr = a.scenarios(ctx, ts.Scenarios, ts.TreeScenarios)
+	}
 	closeErr := lock.Close(ctx)
 	sent := lock.Sent()
 	switch {
@@ -238,7 +278,7 @@ func targetSpec(env *engine.Env, name string, ct config.Target, ts targetSetting
 	spec.ProofSHA256 = proof
 	// limits.timeout is the time one request may take (as the other runtime providers read it); the run as a
 	// whole has the lock's own bound.
-	spec.Limits = testenv.Limits{RPS: ct.Limits.RPS, MaxRequests: ct.Limits.MaxRequests}
+	spec.Limits = testenv.Limits{RPS: ct.Limits.RPS, MaxRequests: ct.Limits.MaxRequests, Recheck: recheck}
 	base.Path = strings.TrimSuffix(base.Path, "/")
 	return base, spec, nil
 }

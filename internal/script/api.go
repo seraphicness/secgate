@@ -58,13 +58,47 @@ func (st *state) predeclared() starlark.StringDict {
 	for name, fn := range testBuiltins {
 		fns[name] = fn
 	}
-	d := make(starlark.StringDict, len(fns))
+	d := make(starlark.StringDict, len(fns)+len(st.ext))
 	for name, fn := range fns {
 		d[name] = starlark.NewBuiltin(name, guard(st, fn))
+	}
+	for name, fn := range st.ext {
+		if _, taken := d[name]; taken || fn == nil {
+			continue // refused before the script runs (see extensionProblem)
+		}
+		d[name] = starlark.NewBuiltin(name, guard(st, func(t *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			return fn(st.ctx, t, args, kwargs)
+		}))
 	}
 	d.Freeze()
 	return d
 }
+
+// extensionProblem says why the functions a caller adds cannot be used: one takes a name of the host, has no
+// name a script could call, or is nil.
+func (st *state) extensionProblem() *Failure {
+	if len(st.ext) == 0 {
+		return nil
+	}
+	saved := st.ext
+	st.ext = nil
+	host := st.predeclared()
+	st.ext = saved
+	for name, fn := range st.ext {
+		switch {
+		case fn == nil:
+			return &Failure{Kind: FailHost, Msg: fmt.Sprintf("엔진이 더한 함수 %s 가 비어 있어요", shown(name, 80))}
+		case !extensionName.MatchString(name):
+			return &Failure{Kind: FailHost, Msg: fmt.Sprintf("엔진이 더한 함수 이름 %q 를 쓸 수 없어요", shown(name, 80))}
+		case host[name] != nil:
+			return &Failure{Kind: FailHost, Msg: fmt.Sprintf("엔진이 더한 함수 %s 가 기본 함수와 이름이 같아요", name)}
+		}
+	}
+	return nil
+}
+
+// extensionName is a name an added function may have.
+var extensionName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 
 // testBuiltins lets the tests of this package add functions that misbehave (panic, return nil).
 var testBuiltins map[string]func(*starlark.Thread, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error)

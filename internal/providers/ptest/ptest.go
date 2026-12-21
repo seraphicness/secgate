@@ -80,6 +80,12 @@ func Clean(t *testing.T) string {
 // configuration file ("" for the defaults).
 func Run(t *testing.T, p engine.Provider, root, cfg string) *core.Result {
 	t.Helper()
+	return RunWithPolicy(t, p, root, "", cfg)
+}
+
+// RunWithPolicy is Run with the policy folder given ("" for the engine's default).
+func RunWithPolicy(t *testing.T, p engine.Provider, root, policyDir, cfg string) *core.Result {
+	t.Helper()
 	if cfg == "" {
 		cfg = "version: 1\n"
 	}
@@ -92,7 +98,7 @@ func Run(t *testing.T, p engine.Provider, root, cfg string) *core.Result {
 	red := redact.New()
 	var logs bytes.Buffer
 	runner := &engine.Runner{
-		Registry: reg, Config: parsed, Root: root, OutDir: t.TempDir(),
+		Registry: reg, Config: parsed, Root: root, PolicyDir: policyDir, OutDir: t.TempDir(),
 		Tools: Tools(t), Redactor: red, Resolver: config.NewResolver(red), Log: engine.NewLogger(&logs, red, true),
 	}
 	results, err := runner.Run(context.Background(), engine.Selection{Stage: p.Info().Stage})

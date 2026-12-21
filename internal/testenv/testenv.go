@@ -431,7 +431,13 @@ func (l *Lock) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.User != nil {
 		return nil, errors.New("testenv: 주소에 사용자 정보를 넣은 요청은 보내지 않아요")
 	}
-	if err := l.admit(req.Context()); err != nil {
+	var err error
+	if b, ok := req.Context().Value(burstKey{}).(*burst); ok && b.lock == l {
+		err = b.take(l)
+	} else {
+		err = l.admit(req.Context())
+	}
+	if err != nil {
 		if req.Body != nil {
 			req.Body.Close()
 		}
@@ -455,6 +461,12 @@ func (l *Lock) RoundTrip(req *http.Request) (*http.Response, error) {
 func (l *Lock) admit(ctx context.Context) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return l.reserveLocked(ctx, 1)
+}
+
+// reserveLocked admits n requests at once: every check of admit, the pace waited for once, and the next request
+// held back for as long as n requests would have taken. It is called with mu held.
+func (l *Lock) reserveLocked(ctx context.Context, n int) error {
 	if l.stopped != nil {
 		return l.stopped
 	}
@@ -470,7 +482,7 @@ func (l *Lock) admit(ctx context.Context) error {
 		}
 		l.proved = l.now()
 	}
-	if l.sent >= l.limits.MaxRequests {
+	if l.sent+n > l.limits.MaxRequests {
 		return fmt.Errorf("testenv: 요청 수 한도(%d)에 닿았어요", l.limits.MaxRequests)
 	}
 	if wait := l.next.Sub(l.now()); wait > 0 {
@@ -486,9 +498,60 @@ func (l *Lock) admit(ctx context.Context) error {
 			return l.stopped
 		}
 	}
-	l.sent++
-	l.next = l.now().Add(time.Duration(float64(time.Second) / l.limits.RPS))
+	l.sent += n
+	l.next = l.now().Add(time.Duration(float64(n) * float64(time.Second) / l.limits.RPS))
 	return nil
+}
+
+// MaxBurst is the most requests Burst lets go at the same moment.
+const MaxBurst = 10
+
+type burstKey struct{}
+
+// burst is the allowance of one Burst: requests made with its context use it instead of the pace.
+type burst struct {
+	lock *Lock
+	mu   sync.Mutex
+	left int
+}
+
+func (b *burst) take(l *Lock) error {
+	b.mu.Lock()
+	ok := b.left > 0
+	if ok {
+		b.left--
+	}
+	b.mu.Unlock()
+	if !ok {
+		return errors.New("testenv: 한꺼번에 보내기로 한 요청을 다 썼어요")
+	}
+	// The lock may have stopped since the burst was admitted.
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.stopped != nil {
+		return l.stopped
+	}
+	if l.runCtx.Err() != nil {
+		l.stopLocked(errors.New("실행 시간 한도가 지났어요"))
+		return l.stopped
+	}
+	return nil
+}
+
+// Burst admits n requests (at most MaxBurst) to be sent at the same moment, for tests of what happens when
+// requests race. Every check of a single request is made once for all of them; they count n towards
+// MaxRequests, and the requests after them wait as long as n paced requests would have. The returned context
+// carries the allowance: requests made with it (and only n of them) are not paced.
+func (l *Lock) Burst(ctx context.Context, n int) (context.Context, error) {
+	if n < 1 || n > MaxBurst {
+		return nil, fmt.Errorf("testenv: 한꺼번에 보낼 요청은 1~%d개여야 해요", MaxBurst)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.reserveLocked(ctx, n); err != nil {
+		return nil, err
+	}
+	return context.WithValue(ctx, burstKey{}, &burst{lock: l, left: n}), nil
 }
 
 // Close proves the target once more and ends the lock. An error means the proof was gone at the end: what the

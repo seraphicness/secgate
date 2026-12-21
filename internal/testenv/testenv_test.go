@@ -603,3 +603,117 @@ func TestEndpointOf(t *testing.T) {
 		}
 	}
 }
+
+func TestBurst(t *testing.T) {
+	tg := newTarget(t, false)
+	// The target holds every request until all of a burst have arrived: they only all finish if they were in
+	// flight at the same time.
+	const n = 5
+	var arrived atomic.Int32
+	all := make(chan struct{})
+	tg.handler.Store(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if arrived.Add(1) == n {
+			close(all)
+		}
+		select {
+		case <-all:
+			io.WriteString(w, "ok")
+		case <-time.After(5 * time.Second):
+			w.WriteHeader(504)
+		}
+	}))
+	s := spec(t, tg)
+	s.Limits.RPS = 1 // paced, five requests would take four seconds and never be in flight together
+	s.Limits.MaxRequests = n + 1
+	l, err := Open(context.Background(), s, options(newResolver()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, err := l.Burst(context.Background(), n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	codes := make([]int, n+1)
+	for i := 0; i <= n; i++ { // one more than the burst holds
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			req, _ := http.NewRequestWithContext(ctx, "GET", url1(t, tg, "/race"), nil)
+			resp, err := l.Client().Do(req)
+			if err != nil {
+				return
+			}
+			io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			codes[i] = resp.StatusCode
+		}(i)
+	}
+	wg.Wait()
+	ok := 0
+	for _, c := range codes {
+		if c == 200 {
+			ok++
+		}
+	}
+	if ok != n || arrived.Load() != n {
+		t.Errorf("%d answered 200, %d arrived; want %d and %d", ok, arrived.Load(), n, n)
+	}
+	if l.Sent() != n {
+		t.Errorf("sent %d", l.Sent())
+	}
+	// The burst counts towards the limit: one request is left, two do not fit.
+	if _, err := l.Burst(context.Background(), 2); err == nil {
+		t.Error("a burst over the request limit was admitted")
+	}
+	// Sizes outside 1..MaxBurst are refused even where the request limit would allow them.
+	s.Limits.MaxRequests = 1000
+	s.Limits.RPS = 1000
+	big, err := Open(context.Background(), s, options(newResolver()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []int{0, -1, MaxBurst + 1} {
+		if _, err := big.Burst(context.Background(), bad); err == nil {
+			t.Errorf("a burst of %d was admitted", bad)
+		}
+	}
+	if _, err := big.Burst(context.Background(), MaxBurst); err != nil {
+		t.Errorf("a burst of MaxBurst: %v", err)
+	}
+}
+
+// A burst's allowance ends when the lock stops, and belongs to its own lock only.
+func TestBurstStops(t *testing.T) {
+	tg := newTarget(t, false)
+	l, err := Open(context.Background(), spec(t, tg), options(newResolver()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, err := l.Burst(context.Background(), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := Open(context.Background(), spec(t, tg), options(newResolver()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The other lock does not take this burst for its own: its request is paced and counted as usual.
+	req, _ := http.NewRequestWithContext(ctx, "GET", url1(t, tg, "/x"), nil)
+	if resp, err := other.Client().Do(req); err != nil {
+		t.Fatal(err)
+	} else {
+		resp.Body.Close()
+	}
+	if other.Sent() != 1 {
+		t.Errorf("the other lock counted %d", other.Sent())
+	}
+	tg.prove.Store(false)
+	if err := l.Close(context.Background()); err == nil {
+		t.Fatal("close without the proof")
+	}
+	req, _ = http.NewRequestWithContext(ctx, "GET", url1(t, tg, "/x"), nil)
+	if _, err := l.Client().Do(req); err == nil {
+		t.Error("a burst request went out after the lock stopped")
+	}
+}

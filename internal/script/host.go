@@ -143,7 +143,21 @@ const maxModuleName = 200
 // Exec never panics and never returns a partial success: when the script does not reach the end of check(),
 // Outcome.Failure says why, and the findings it reported until then are kept.
 func Exec(ctx context.Context, name string, source []byte, modules Modules, tree Tree, lim Limits) (out Outcome) {
-	st := &state{ctx: ctx, name: name, tree: tree, lim: lim, modules: modules,
+	return ExecWith(ctx, name, source, modules, tree, lim, nil)
+}
+
+// HostFunc is a function a caller of ExecWith adds to what scripts can call. ctx is the script's run (with its
+// time bound); it is cancelled when the script must stop.
+type HostFunc func(ctx context.Context, thread *starlark.Thread, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error)
+
+// Extension names the functions a caller adds. A name the host already declares is refused (the script does
+// not run), so an extension can never replace a function of the host.
+type Extension map[string]HostFunc
+
+// ExecWith is Exec with functions of the caller's added. They are guarded like the host's own: a panic or a
+// missing result ends the script as a host failure, and a cancelled run is not called into.
+func ExecWith(ctx context.Context, name string, source []byte, modules Modules, tree Tree, lim Limits, ext Extension) (out Outcome) {
+	st := &state{ctx: ctx, name: name, tree: tree, lim: lim, modules: modules, ext: ext,
 		loaded: make(map[string]*loadEntry), regexps: make(map[string]*regexp.Regexp), globs: make(map[string]bool),
 		gapSeen: make(map[string]bool)}
 	defer func() {
@@ -181,6 +195,9 @@ func Exec(ctx context.Context, name string, source []byte, modules Modules, tree
 	}()
 	defer func() { close(stop); watcher.Wait() }()
 
+	if f := st.extensionProblem(); f != nil {
+		return st.outcome(f)
+	}
 	predeclared := st.predeclared()
 	st.globals = predeclared
 	globals, err := starlark.ExecFileOptions(dialect, thread, name+".star", string(source), predeclared)
@@ -215,6 +232,7 @@ type loadEntry struct {
 type state struct {
 	parent  context.Context // the caller's context; ctx adds the time bound to it
 	ctx     context.Context
+	ext     Extension
 	name    string
 	tree    Tree
 	lim     Limits
