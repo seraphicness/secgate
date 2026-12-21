@@ -89,8 +89,12 @@
 // One file at most engine.MaxFileBytes; at most 768 MiB of source kept for the extractors; per file at most
 // 1,000,000 tokens and bracket nesting of 512; expressions evaluated 64 deep and function calls 16 deep;
 // mounts followed 32 deep with cycles detected; at most 50,000 routers, 500,000 router entries, 50,000 routes
-// and 5,000 gap findings listed one by one. Reaching a bound is a gap finding. Text from the tree in findings
-// is one line, without control, format or bidirectional characters, and bounded.
+// and 5,000 gap findings listed one by one (the same gap noted again at the same place is one); a JavaScript
+// function nobody calls evaluated at the end at most 256 times (once per content of the scopes it was made in).
+// Reaching a bound is a gap finding. The JavaScript evaluator does not evaluate a call again when nothing it
+// can see has changed since the same call with the same values (extract_javascript.go), so the work stays near
+// linear in the size of the code. Text from the tree in findings is one line, without control, format or
+// bidirectional characters, and bounded.
 //
 // # What this provider does not examine
 //

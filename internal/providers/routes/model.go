@@ -101,10 +101,11 @@ const (
 
 // project is everything the extractors found in one tree.
 type project struct {
-	objects []*object
-	entries int
-	gaps    []gapNote
-	full    bool // a bound was reached; the description is incomplete
+	objects  []*object
+	entries  int
+	gaps     []gapNote
+	gapsSeen map[gapNote]bool // a gap noted again (the same code evaluated again) is one gap
+	full     bool             // a bound was reached; the description is incomplete
 }
 
 func (p *project) newObject(framework, name, file string, line int) *object {
@@ -133,6 +134,10 @@ func (p *project) add(o *object, e entry) {
 }
 
 func (p *project) gap(id, file string, line int, title, detail string) {
+	note := gapNote{id: id, file: file, line: line, title: title, detail: detail}
+	if p.gapsSeen[note] {
+		return
+	}
 	if len(p.gaps) >= maxGapNotes {
 		if !p.full {
 			p.full = true
@@ -142,7 +147,11 @@ func (p *project) gap(id, file string, line int, title, detail string) {
 		}
 		return
 	}
-	p.gaps = append(p.gaps, gapNote{id: id, file: file, line: line, title: title, detail: detail})
+	if p.gapsSeen == nil {
+		p.gapsSeen = map[gapNote]bool{}
+	}
+	p.gapsSeen[note] = true
+	p.gaps = append(p.gaps, note)
 }
 
 func (p *project) limit(file string, line int, what string) {

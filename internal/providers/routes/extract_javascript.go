@@ -3,7 +3,11 @@ package routes
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"math"
 	"path"
+	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -17,6 +21,19 @@ import (
 // is evaluated when the code calls it, with the values of its arguments; a function nobody calls is evaluated
 // at the end with its parameters unknown, so routes it registers on a router passed to it are still listed.
 // What the evaluator cannot follow is a gap where it is met.
+//
+// The work stays near linear in the size of the code:
+//   - a call that changed nothing outside itself (no router, route or export; no binding of a scope older than
+//     the call; nothing cut short) is remembered with the values it was called with, and a call of
+//     the same function with the same values while nothing has changed since gets the remembered result instead
+//     of evaluating the body again (the same body, run again from the same state, does the same) — else helpers
+//     calling helpers a few times each cost the product of their call counts. "Nothing has changed" counts every
+//     new value of a binding some function can see (a scope a function was made in, jsEnv.captured), so a
+//     function reading a variable that was assigned since is evaluated again;
+//   - each evaluation of a body makes its function literals anew, and a function nobody calls makes more when it
+//     is evaluated at the end. A literal is evaluated there once per scope content (jsEval.closureKey): the
+//     literal made again in a scope holding the same values is the same function. Otherwise a closure that calls
+//     the function that made it (a listener that runs its setup again) is made and evaluated without end.
 
 // jsValue is what an expression evaluates to, as far as routing goes.
 type jsValue struct {
@@ -69,6 +86,10 @@ type jsFile struct {
 type jsEnv struct {
 	vars   map[string]jsValue
 	parent *jsEnv
+	serial int // order of creation: a scope with a lower serial is older; 0 for a module's scope
+	// captured: a function was made in this scope or a scope inside it, so code outside the evaluation that
+	// made the scope can read its bindings. A module's scope is captured.
+	captured bool
 }
 
 func (e *jsEnv) get(name string) (jsValue, bool) {
@@ -129,10 +150,79 @@ type jsEval struct {
 	funcs  []*jsFunc
 	depth  int
 	active map[*jsFunc]bool
+	// writes counts the changes other code can see: a new value of a binding of a captured scope, an export
+	// written by a function (module.exports.x = …). (An export statement runs only in its module's evaluation,
+	// which binds in the module's scope too.) lowWrite is the serial of the oldest scope written since the
+	// innermost call began (0 for an export or a module's scope). cuts counts evaluations cut short (recursion,
+	// depth).
+	writes, cuts int
+	lowWrite     int
+	envs         int // scopes made
+	memo         map[string]jsMemo
+	unknown      map[string]*object // the routers unknownReceiver made, by key
+}
+
+func (ev *jsEval) newEnv(parent *jsEnv) *jsEnv {
+	ev.envs++
+	return &jsEnv{vars: map[string]jsValue{}, parent: parent, serial: ev.envs}
+}
+
+// capture marks the scopes a function made in e can read.
+func capture(e *jsEnv) {
+	for ; e != nil && !e.captured; e = e.parent {
+		e.captured = true
+	}
+}
+
+// touch records a change other code can see, in the scope with the serial (0: not a scope).
+func (ev *jsEval) touch(serial int) {
+	ev.writes++
+	ev.lowWrite = min(ev.lowWrite, serial)
+}
+
+// bind binds name in scope e.
+func (ev *jsEval) bind(e *jsEnv, name string, v jsValue) {
+	if e.captured {
+		if old, ok := e.vars[name]; !ok || !ev.sameValue(old, v) {
+			ev.touch(e.serial)
+		}
+	}
+	e.vars[name] = v
+}
+
+// jsState is what a call can change that an evaluation can see. Gaps are not in it: a gap noted again is one
+// gap (project.gap), so evaluating again what noted a gap adds nothing.
+type jsState struct {
+	objects, entries, writes, cuts int
+	full                           bool
+}
+
+func (ev *jsEval) state() jsState {
+	return jsState{len(ev.p.objects), ev.p.entries, ev.writes, ev.cuts, ev.p.full}
+}
+
+// jsMemo is the result of a call that changed nothing outside itself, and the state it left.
+type jsMemo struct {
+	at     jsState
+	result jsValue
+}
+
+// Bounds of the evaluation.
+const (
+	maxKeyBytes    = 4096 // a description of values (jsKey); a longer one is not remembered
+	maxKeyDepth    = 4    // values nested in values, described
+	maxUncalledRun = 256  // evaluations at the end of one function literal, in scopes of different content
+)
+
+// jsSite is where a function literal is written.
+type jsSite struct {
+	file *jsFile
+	from int
 }
 
 func runJS(ctx context.Context, files []source, p *project) error {
-	ev := &jsEval{ctx: ctx, p: p, files: map[string]*jsFile{}, active: map[*jsFunc]bool{}}
+	ev := &jsEval{ctx: ctx, p: p, files: map[string]*jsFile{}, active: map[*jsFunc]bool{}, memo: map[string]jsMemo{}, unknown: map[string]*object{},
+		lowWrite: math.MaxInt}
 	var order []*jsFile
 	for _, f := range files {
 		x, ok := lexFile(p, f, lexJS)
@@ -150,16 +240,184 @@ func runJS(ctx context.Context, files []source, p *project) error {
 		}
 		ev.module(f)
 	}
-	// Functions nobody called: evaluate once with unknown parameters.
+	// Functions nobody called: evaluate once with unknown parameters, once per literal and scope content.
+	seen := map[string]bool{}
+	runs := map[jsSite]int{}
 	for i := 0; i < len(ev.funcs); i++ {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if fn := ev.funcs[i]; !fn.called {
-			ev.callFunc(fn, nil, fn.file, fn.body.from)
+		fn := ev.funcs[i]
+		if fn.called {
+			continue
 		}
+		if key, ok := ev.closureKey(fn); ok {
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+		}
+		site := jsSite{fn.file, fn.body.from}
+		if runs[site] >= maxUncalledRun { // noted once: the same gap again is one gap
+			ev.p.gap(gapLimit, fn.file.rel, fn.file.x.line(fn.body.from), "부르는 곳이 없는 함수를 너무 여러 번 따라가 나머지는 살피지 못했어요",
+				fmt.Sprintf("이 함수는 부르는 곳을 찾지 못해 마지막에 따로 따라가는데, 서로 다른 값을 가진 자리에서 %d번 넘게 만들어졌어요. 나머지는 살피지 않았어요.", maxUncalledRun))
+			continue
+		}
+		runs[site]++
+		ev.callFunc(fn, nil, fn.file, fn.body.from)
 	}
 	return nil
+}
+
+// closureKey describes a function literal with the content of the scopes it was made in (the module's own
+// scope left out: it is one per file). Two literals with the same key evaluate alike.
+func (ev *jsEval) closureKey(fn *jsFunc) (string, bool) {
+	k := jsKey{content: true}
+	fmt.Fprintf(&k.b, "%p:%d", fn.file, fn.body.from)
+	if !k.scope(fn.env) {
+		return "", false
+	}
+	return k.b.String(), true
+}
+
+// callKey describes a call: the function and the values bound to its parameters.
+func (ev *jsEval) callKey(fn *jsFunc, args []jsValue) (string, bool) {
+	var k jsKey
+	fmt.Fprintf(&k.b, "%p(", fn)
+	for i := range fn.params {
+		var v jsValue
+		if i < len(args) {
+			v = args[i]
+		}
+		if !k.value(v, maxKeyDepth) {
+			return "", false
+		}
+	}
+	return k.b.String(), true
+}
+
+// sameValue reports whether two values evaluate alike (false when that cannot be told).
+func (ev *jsEval) sameValue(a, b jsValue) bool {
+	var ka, kb jsKey
+	return ka.value(a, maxKeyDepth) && kb.value(b, maxKeyDepth) && ka.b.String() == kb.b.String()
+}
+
+// jsKey describes values: values with the same description evaluate alike. Routers, route builders and
+// modules are told apart by identity, the rest by content. A function is its literal and its scope: the scope
+// itself (content false, for calls: exact), or what the scope holds (content true, for literals made again).
+// In content, each scope is described once and then referred to by its number, so functions holding the scope
+// they are in (a recursive arrow function, helpers beside each other) are described in the size of the scopes
+// they reach, and the description ends.
+type jsKey struct {
+	b       strings.Builder
+	content bool
+	scopes  map[*jsEnv]int
+}
+
+// scope describes the scopes from e outwards, without the module's.
+func (k *jsKey) scope(e *jsEnv) bool {
+	k.b.WriteByte('{')
+	for ; e != nil && e.parent != nil; e = e.parent {
+		if n, ok := k.scopes[e]; ok {
+			fmt.Fprintf(&k.b, "#%d", n) // described with its parents
+			break
+		}
+		if k.scopes == nil {
+			k.scopes = map[*jsEnv]int{}
+		}
+		k.scopes[e] = len(k.scopes)
+		names := make([]string, 0, len(e.vars))
+		for n := range e.vars {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			k.str(n)
+			if !k.value(e.vars[n], maxKeyDepth) {
+				return false
+			}
+		}
+		k.b.WriteByte('|')
+	}
+	k.b.WriteByte('}')
+	return true
+}
+
+// value describes v, with objects and arrays depth deep. It reports false when the description would be too
+// long or too deep.
+func (k *jsKey) value(v jsValue, depth int) bool {
+	b := &k.b
+	if v.obj != nil {
+		fmt.Fprintf(b, "o%p", v.obj)
+	}
+	if v.route != nil {
+		fmt.Fprintf(b, "r%p", v.route)
+	}
+	if v.mod != nil {
+		fmt.Fprintf(b, "m%p", v.mod)
+	}
+	if v.fn != nil {
+		fmt.Fprintf(b, "f%p:%d", v.fn.file, v.fn.body.from)
+		if !k.content {
+			fmt.Fprintf(b, "@%p", v.fn.env)
+		} else if !k.scope(v.fn.env) {
+			return false
+		}
+	}
+	if v.ext != "" {
+		b.WriteByte('e')
+		k.str(v.ext)
+	}
+	if v.plug != "" {
+		b.WriteByte('g')
+		k.str(v.plug)
+	}
+	if v.isStr {
+		b.WriteByte('s')
+	}
+	if v.strs != nil {
+		b.WriteByte('t')
+		for _, s := range v.strs {
+			k.str(s)
+		}
+	}
+	if v.props != nil || v.list != nil {
+		if depth <= 0 {
+			return false
+		}
+	}
+	if v.props != nil {
+		names := make([]string, 0, len(v.props))
+		for n := range v.props {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		b.WriteString("p{")
+		for _, n := range names {
+			k.str(n)
+			if !k.value(v.props[n], depth-1) {
+				return false
+			}
+		}
+		b.WriteByte('}')
+	}
+	if v.list != nil {
+		b.WriteString("l[")
+		for _, e := range v.list {
+			if !k.value(e, depth-1) {
+				return false
+			}
+		}
+		b.WriteByte(']')
+	}
+	b.WriteByte(';')
+	return b.Len() <= maxKeyBytes
+}
+
+func (k *jsKey) str(s string) {
+	k.b.WriteString(strconv.Itoa(len(s)))
+	k.b.WriteByte(':')
+	k.b.WriteString(s)
 }
 
 // module evaluates a file once and returns its module.
@@ -169,7 +427,9 @@ func (ev *jsEval) module(f *jsFile) *jsModule {
 		return m
 	}
 	m.running = true
-	env := &jsEnv{vars: map[string]jsValue{}}
+	// A module's scope outlives the call that may have made it (a require inside a function), and evaluating
+	// that call again does not make it again: it counts as older than every call.
+	env := &jsEnv{vars: map[string]jsValue{}, captured: true}
 	ev.block(f, span{0, len(f.x.t)}, env, nil)
 	m.running, m.evaluated = false, true
 	return m
@@ -273,7 +533,7 @@ func (ev *jsEval) block(f *jsFile, s span, env *jsEnv, fn *jsFunc) jsValue {
 			}
 			if fnv, end, ok := ev.funcLit(f, j, s.to, env); ok {
 				if fnv.fn.name != "" {
-					env.vars[fnv.fn.name] = fnv
+					ev.bind(env, fnv.fn.name, fnv)
 				}
 				i = end
 				continue
@@ -327,17 +587,20 @@ func (ev *jsEval) exprStmt(f *jsFile, i, limit int, env *jsEnv) int {
 		if x.is(i+3, "=") {
 			v, end := ev.expr(f, i+4, limit, env, 0)
 			f.mod.def, f.mod.hasDef = v, true
+			ev.touch(0)
 			return end
 		}
 		if x.is(i+3, ".") && x.ident(i+4, "") && x.is(i+5, "=") {
 			v, end := ev.expr(f, i+6, limit, env, 0)
 			f.mod.exports[x.t[i+4].s] = v
+			ev.touch(0)
 			return end
 		}
 	}
 	if x.ident(i, "exports") && x.is(i+1, ".") && x.ident(i+2, "") && x.is(i+3, "=") {
 		v, end := ev.expr(f, i+4, limit, env, 0)
 		f.mod.exports[x.t[i+2].s] = v
+		ev.touch(0)
 		return end
 	}
 	if x.ident(i, "") && x.is(i+1, "=") {
@@ -349,14 +612,15 @@ func (ev *jsEval) exprStmt(f *jsFile, i, limit int, env *jsEnv) int {
 	return end
 }
 
+// assign binds name in the nearest scope that has it, else in env.
 func (ev *jsEval) assign(env *jsEnv, name string, v jsValue) {
 	for s := env; s != nil; s = s.parent {
 		if _, ok := s.vars[name]; ok {
-			s.vars[name] = v
+			ev.bind(s, name, v)
 			return
 		}
 	}
-	env.vars[name] = v
+	ev.bind(env, name, v)
 }
 
 // declStmt reads "NAME = expr", "{ a, b: c } = expr" or "[a, b] = expr", separated by commas.
@@ -372,10 +636,10 @@ func (ev *jsEval) declStmt(f *jsFile, i, limit int, env *jsEnv) int {
 			}
 			if x.is(i, "=") {
 				v, end := ev.expr(f, i+1, limit, env, 0)
-				env.vars[name] = v
+				ev.bind(env, name, v)
 				i = end
 			} else {
-				env.vars[name] = jsValue{}
+				ev.bind(env, name, jsValue{})
 			}
 		case x.is(i, "{") && x.is(x.pair[i]+1, "="):
 			open := i
@@ -389,7 +653,7 @@ func (ev *jsEval) declStmt(f *jsFile, i, limit int, env *jsEnv) int {
 					local = x.t[part.from+2].s
 				}
 				if key != "" {
-					env.vars[local] = ev.member(v, key)
+					ev.bind(env, local, ev.member(v, key))
 				}
 			}
 			i = end
@@ -446,7 +710,7 @@ func (ev *jsEval) importStmt(f *jsFile, i, limit int, env *jsEnv) int {
 		switch {
 		case x.ident(j, "type"):
 		case x.is(j, "*") && x.ident(j+1, "as") && x.ident(j+2, ""):
-			env.vars[x.t[j+2].s] = mod
+			ev.bind(env, x.t[j+2].s, mod)
 			j += 2
 		case x.is(j, "{"):
 			for _, part := range x.args(j) {
@@ -462,14 +726,14 @@ func (ev *jsEval) importStmt(f *jsFile, i, limit int, env *jsEnv) int {
 					local = x.t[p+2].s
 				}
 				if key == "default" {
-					env.vars[local] = asDefault(mod)
+					ev.bind(env, local, asDefault(mod))
 				} else {
-					env.vars[local] = ev.member(mod, key)
+					ev.bind(env, local, ev.member(mod, key))
 				}
 			}
 			j = x.pair[j]
 		case x.ident(j, "") && !x.ident(j, "from"):
-			env.vars[x.t[j].s] = asDefault(mod)
+			ev.bind(env, x.t[j].s, asDefault(mod))
 		}
 	}
 	return from + 1
@@ -498,7 +762,7 @@ func (ev *jsEval) exportStmt(f *jsFile, i, limit int, env *jsEnv) int {
 		}
 		if fnv, end, ok := ev.funcLit(f, j, limit, env); ok {
 			if fnv.fn.name != "" {
-				env.vars[fnv.fn.name] = fnv
+				ev.bind(env, fnv.fn.name, fnv)
 				f.mod.exports[fnv.fn.name] = fnv
 			}
 			return end
@@ -573,6 +837,7 @@ func (ev *jsEval) funcLit(f *jsFile, i, limit int, env *jsEnv) (jsValue, int, bo
 		return jsValue{}, i, false
 	}
 	fn := &jsFunc{file: f, name: name, params: params, body: span{k + 1, x.pair[k]}, env: env}
+	capture(env)
 	ev.funcs = append(ev.funcs, fn)
 	return jsValue{fn: fn}, x.pair[k] + 1, true
 }
@@ -620,6 +885,7 @@ func (ev *jsEval) arrowAt(f *jsFile, i, limit int, env *jsEnv) (jsValue, int, bo
 		return jsValue{}, i, false
 	}
 	fn := &jsFunc{file: f, params: params, env: env}
+	capture(env)
 	if x.is(j, "{") {
 		fn.body = span{j + 1, x.pair[j]}
 		ev.funcs = append(ev.funcs, fn)
@@ -673,6 +939,7 @@ func jsContinues(x *toks, i int) bool {
 func (ev *jsEval) expr(f *jsFile, i, limit int, env *jsEnv, depth int) (jsValue, int) {
 	x := f.x
 	if depth > maxExprDepth {
+		ev.cuts++
 		ev.p.gap(gapUnresolved, f.rel, x.line(i), "식이 너무 깊게 겹쳐 있어요", "이 식이 더하는 경로는 목록에 없어요.")
 		return jsValue{}, limit
 	}
@@ -890,22 +1157,45 @@ func (ev *jsEval) evalArgs(f *jsFile, open int, env *jsEnv, depth int, warn bool
 func (ev *jsEval) callFunc(fn *jsFunc, args []jsValue, at *jsFile, pos int) jsValue {
 	fn.called = true
 	if ev.active[fn] || ev.depth >= maxCallDepth {
+		ev.cuts++
 		ev.p.gap(gapUnresolved, at.rel, at.x.line(pos), "함수가 자기 자신을 부르거나 너무 깊이 불려 끝까지 따라가지 못했어요",
 			"이 호출이 더하는 경로는 목록에 없어요.")
 		return jsValue{}
 	}
+	key, remember := ev.callKey(fn, args)
+	if remember {
+		if m, ok := ev.memo[key]; ok && m.at == ev.state() {
+			return m.result
+		}
+	}
 	ev.active[fn] = true
 	ev.depth++
 	defer func() { ev.active[fn] = false; ev.depth-- }()
-	env := &jsEnv{vars: map[string]jsValue{}, parent: fn.env}
+	before, first, outerLow := ev.state(), ev.envs+1, ev.lowWrite
+	ev.lowWrite = math.MaxInt
+	result := ev.evalCall(fn, args)
+	low := ev.lowWrite
+	ev.lowWrite = min(outerLow, low)
+	// Only the call's own scopes changed: evaluated again from the state it left, it does the same.
+	after := ev.state()
+	if remember && low >= first && after.objects == before.objects && after.entries == before.entries &&
+		after.cuts == before.cuts && after.full == before.full && ev.ctx.Err() == nil {
+		ev.memo[key] = jsMemo{at: after, result: result}
+	}
+	return result
+}
+
+// evalCall evaluates the body of a function with argument values.
+func (ev *jsEval) evalCall(fn *jsFunc, args []jsValue) jsValue {
+	env := ev.newEnv(fn.env)
 	for k, name := range fn.params {
 		if name == "" {
 			continue
 		}
 		if k < len(args) {
-			env.vars[name] = args[k]
+			ev.bind(env, name, args[k])
 		} else {
-			env.vars[name] = jsValue{}
+			ev.bind(env, name, jsValue{})
 		}
 	}
 	if fn.expr {
@@ -974,14 +1264,13 @@ func (ev *jsEval) unknownReceiver(f *jsFile, name string, open int, env *jsEnv, 
 		return jsValue{}, false
 	}
 	key := "unknown:" + f.rel + ":" + x.t[start].s
-	var o *object
-	for _, cand := range ev.p.objects {
-		if cand.name == key {
-			o = cand
-		}
-	}
+	o := ev.unknown[key]
 	if o == nil {
+		n := len(ev.p.objects)
 		o = ev.p.newObject("js", key, f.rel, x.line(start))
+		if len(ev.p.objects) > n { // recorded
+			ev.unknown[key] = o
+		}
 		ev.p.gap(gapUnresolved, f.rel, x.line(start), "라우터가 어디서 오는지 따라가지 못했어요: "+clean(x.t[start].s, 60),
 			"이 값에 경로를 더하는데, 그 값이 어떤 라우터인지 secgate 가 알아내지 못했어요. 더한 경로는 목록에 넣었지만, 그 앞에 붙는 접두사와 미들웨어는 알 수 없어요.")
 	}
